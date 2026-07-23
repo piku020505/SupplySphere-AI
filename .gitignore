@@ -1,0 +1,19 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Unit test / coverage reports
+.pytest_cache/
+
+# virtualenv
+.venv/
+venv/
+ENV/
+env/
+
+# IDE settings and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

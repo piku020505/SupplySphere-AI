@@ -1,0 +1,8 @@
+# Top-level requirements — installs everything needed to run both the
+# Flask backend (backend/) and the ML training scripts (ml/).
+# The frontend (index.html) is static and needs no Python dependencies.
+Flask==3.0.3
+flask-cors==4.0.1
+pandas==2.2.2
+scikit-learn==1.5.1
+numpy==1.26.4

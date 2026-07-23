@@ -1,0 +1,18 @@
+/* ============================================================
+   SupplySphere-AI — Responsive / mobile breakpoints
+   ============================================================ */
+
+/* ---------- MOBILE ---------- */
+@media(max-width:880px){
+  body{ flex-direction:column; }
+  .sidebar{ position:fixed; left:0; top:0; height:100vh; transform:translateX(-100%); z-index:200; box-shadow:20px 0 60px rgba(0,0,0,0.6); }
+  .sidebar.open{ transform:translateX(0); }
+  .hamburger{ display:flex; align-items:center; justify-content:center; width:36px; height:36px; background:var(--desk-2); border:1px solid var(--desk-rule); color:var(--text); font-size:16px; cursor:pointer; }
+  .main{ width:100%; }
+  .topbar{ padding:14px 16px; }
+  .page{ padding:18px 16px 50px 16px; }
+  .filter-bar{ padding:10px 16px; }
+  .health-hero{ padding:0; }
+  .rec-card{ grid-template-columns:1fr; }
+  #chatPanel{ width:92vw; right:4vw; }
+}

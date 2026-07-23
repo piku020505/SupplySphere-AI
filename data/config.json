@@ -1,0 +1,31 @@
+{
+  "app_name": "SupplySphere-AI",
+  "version": "1.0.0",
+  "data_window": "2025-06-01 to 2026-05-27",
+  "generated": "2026-07-21",
+  "refresh_interval_minutes": 60,
+  "currency": "USD",
+  "kpi_targets": {
+    "sales_on_time_pct": 95,
+    "po_on_time_pct": 95,
+    "shipment_on_time_pct": 95,
+    "inventory_turnover": 8.0
+  },
+  "chart_theme": {
+    "font_family": "Space Mono, monospace",
+    "palette": {
+      "blue": "#2C5573",
+      "teal": "#4C8067",
+      "amber": "#B9782A",
+      "red": "#9C3A2B",
+      "violet": "#6B5B95",
+      "green": "#3E6B49"
+    }
+  },
+  "backend_api_base_url": "http://localhost:5000/api",
+  "export_formats": [
+    "csv",
+    "xlsx",
+    "pdf"
+  ]
+}

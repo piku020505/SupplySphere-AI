@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SupplySphere — Freight &amp; Supply Chain Control Desk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Public+Sans:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{
+  /* ---- Ops Desk (chrome/structure) ---- */
+  --desk: #17181A;
+  --desk-2: #1D1F22;
+  --desk-3: #26282C;
+  --desk-rule: #34363B;
+  --text: #E9E5DA;
+  --text-dim: #9B968B;
+  --text-faint: #625D53;
+
+  /* ---- Manifest paper (content surfaces) ---- */
+  --paper: #EBE4D0;
+  --paper-2: #E1D8BE;
+  --paper-3: #D8CDAE;
+  --ink: #211C14;
+  --ink-dim: #59503E;
+  --rule-paper: #C4B896;
+
+  /* ---- Stamp inks (signal colors — muted, not neon) ---- */
+  --stamp-amber: #B9782A;
+  --stamp-red: #9C3A2B;
+  --stamp-green: #3E6B49;
+  --stamp-blue: #2C5573;
+
+  --font-display: 'Big Shoulders Display', sans-serif;
+  --font-body: 'Public Sans', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+}
+*{box-sizing:border-box; margin:0; padding:0;}
+body{
+  background: var(--desk);
+  color: var(--text);
+  font-family: var(--font-body);
+  display:flex;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";
+  position:fixed; inset:0;
+  background-image:
+    repeating-linear-gradient(180deg, rgba(233,229,218,0.018) 0px, rgba(233,229,218,0.018) 1px, transparent 1px, transparent 34px);
+  pointer-events:none;
+  z-index:0;
+}
+*{ scrollbar-width: thin; scrollbar-color: #3A3D42 transparent; }
+::-webkit-scrollbar{ width:9px; height:9px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{ background:#3A3D42; border-radius:2px; }
+
+/* ---------- SIDEBAR ("Routing Slip") ---------- */
+.sidebar{
+  width:250px; min-width:250px;
+  background: var(--desk-2);
+  border-right:1px solid var(--desk-rule);
+  display:flex; flex-direction:column;
+  height:100vh; position:sticky; top:0; z-index:20;
+  transition: transform 0.25s ease;
+}
+.brand{ padding:20px 18px 16px 18px; border-bottom:1px solid var(--desk-rule); }
+.brand-mark{ display:flex; align-items:center; gap:10px; font-family:var(--font-display); font-weight:700; font-size:19px; letter-spacing:0.01em; text-transform:uppercase; }
+.brand-logo{
+  width:34px; height:34px; border:1.5px solid var(--paper-3);
+  background: var(--paper);
+  display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-display); font-weight:800; font-size:13px; color:var(--ink); letter-spacing:0.02em;
+  transform:rotate(-2deg);
+}
+.brand-dot{ width:7px; height:7px; border-radius:50%; background: var(--stamp-green); animation: pulse 2.6s ease-in-out infinite; }
+@keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:0.35;} }
+.brand-sub{ font-family:var(--font-mono); font-size:10px; color:var(--text-faint); margin-top:7px; letter-spacing:0.08em; text-transform:uppercase; display:flex; align-items:center; gap:6px; }
+
+.sidebar-search{ padding:12px 14px; border-bottom:1px solid var(--desk-rule); }
+.sidebar-search input{
+  width:100%; background: var(--desk); border:1px solid var(--desk-rule); border-radius:2px;
+  padding:8px 10px; color:var(--text); font-family:var(--font-mono); font-size:11.5px; outline:none;
+}
+.sidebar-search input::placeholder{ color:var(--text-faint); }
+.sidebar-search input:focus{ border-color: var(--stamp-amber); }
+#globalSearchResults{ max-height:260px; overflow-y:auto; margin-top:8px; display:none; }
+#globalSearchResults.show{ display:block; }
+.search-hit{ padding:7px 8px; border-radius:2px; font-size:11.5px; cursor:pointer; color:var(--text-dim); border-bottom:1px solid var(--desk-rule); }
+.search-hit:hover{ background:var(--desk-3); color:var(--text); }
+.search-hit b{ color:var(--text); font-weight:600; }
+.search-hit .shtag{ font-family:var(--font-mono); font-size:9px; color:var(--stamp-amber); text-transform:uppercase; margin-left:6px; }
+
+nav{ flex:1; overflow-y:auto; padding:8px 10px; }
+.nav-group-label{ font-family:var(--font-mono); font-size:9.5px; letter-spacing:0.14em; text-transform:uppercase; color:var(--text-faint); padding:16px 8px 6px 8px; border-bottom:1px solid var(--desk-rule); margin-bottom:4px; }
+.nav-item{
+  display:flex; align-items:center; gap:10px; padding:8px 8px; border-radius:2px;
+  color:var(--text-dim); font-size:13px; font-weight:500; cursor:pointer;
+  transition:background 0.15s, color 0.15s; white-space:nowrap; position:relative;
+}
+.nav-item:hover{ background:var(--desk-3); color:var(--text); }
+.nav-item.active{ background:var(--desk-3); color:var(--text); }
+.nav-item.active::before{ content:""; position:absolute; left:-10px; top:0; bottom:0; width:3px; background:var(--stamp-amber); }
+.nav-icon{
+  width:26px; height:18px; flex:none; display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-mono); font-size:9px; font-weight:700; letter-spacing:0.02em;
+  border:1px solid var(--desk-rule); color:var(--text-faint); border-radius:2px;
+}
+.nav-item.active .nav-icon, .nav-item:hover .nav-icon{ border-color:var(--stamp-amber); color:var(--stamp-amber); }
+.sidebar-footer{ padding:12px 18px; border-top:1px solid var(--desk-rule); font-family:var(--font-mono); font-size:9px; color:var(--text-faint); line-height:1.7; text-transform:uppercase; letter-spacing:0.03em; }
+.hamburger{ display:none; }
+
+/* ---------- MAIN ---------- */
+.main{ flex:1; min-width:0; position:relative; z-index:1; }
+
+.ticker-bar{ background: var(--desk-2); border-bottom:1px solid var(--desk-rule); padding:7px 0; overflow:hidden; white-space:nowrap; position:relative; }
+.ticker-track{ display:inline-block; animation: scroll-left 50s linear infinite; font-family:var(--font-mono); font-size:11px; text-transform:uppercase; letter-spacing:0.02em; }
+.ticker-track span{ margin-right:28px; color:var(--text-dim); }
+.ticker-track span::after{ content:"//"; margin-left:28px; color:var(--desk-rule); }
+.ticker-track span b{ color:var(--stamp-amber); font-weight:700; }
+.ticker-track span.ok b{ color:var(--stamp-green); }
+.ticker-track span.bad b{ color:var(--stamp-red); }
+@keyframes scroll-left{ 0%{ transform:translateX(0); } 100%{ transform:translateX(-50%); } }
+
+.topbar{ display:flex; align-items:center; justify-content:space-between; padding:16px 32px; border-bottom:1px solid var(--desk-rule); flex-wrap:wrap; gap:10px; }
+.topbar-left{ display:flex; align-items:center; gap:16px; }
+.topbar h1{ font-family:var(--font-display); font-size:24px; font-weight:700; text-transform:uppercase; letter-spacing:0.01em; }
+.topbar .date-range{ font-family:var(--font-mono); font-size:10.5px; color:var(--text-faint); text-transform:uppercase; }
+.status-chip{ display:flex; align-items:center; gap:7px; font-family:var(--font-mono); font-size:10.5px; color:var(--stamp-green); background:var(--desk-2); border:1px solid var(--desk-rule); padding:5px 12px; border-radius:2px; text-transform:uppercase; letter-spacing:0.04em; }
+.status-chip .dot{ width:6px; height:6px; border-radius:50%; background:var(--stamp-green); animation:pulse 2s infinite; }
+.topbar-actions{ display:flex; gap:6px; flex-wrap:wrap; }
+.btn{
+  font-family:var(--font-mono); font-size:10.5px; padding:7px 12px; border-radius:2px;
+  background: var(--desk-2); border:1px solid var(--desk-rule); color:var(--text-dim);
+  cursor:pointer; transition:all 0.15s; display:flex; align-items:center; gap:6px; text-transform:uppercase; letter-spacing:0.03em;
+}
+.btn:hover{ border-color:var(--stamp-amber); color:var(--text); }
+.btn.primary{ background: var(--paper); border-color: var(--paper-3); color:var(--ink); font-weight:700; }
+
+/* filter bar */
+.filter-bar{ display:flex; gap:10px; align-items:center; padding:11px 32px; border-bottom:1px solid var(--desk-rule); flex-wrap:wrap; background:var(--desk-2); }
+.filter-bar label{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:0.06em; margin-right:4px; }
+.filter-bar select{
+  background: var(--desk); border:1px solid var(--desk-rule); color:var(--text); font-family:var(--font-mono);
+  font-size:11.5px; padding:6px 10px; border-radius:2px; outline:none; cursor:pointer;
+}
+.filter-bar select:focus{ border-color:var(--stamp-amber); }
+.filter-tag{ font-family:var(--font-mono); font-size:10px; color:var(--stamp-amber); background:rgba(185,120,42,0.1); border:1px solid var(--stamp-amber); padding:4px 10px; border-radius:2px; text-transform:uppercase; }
+
+.page{ display:none; padding:24px 32px 60px 32px; animation: fadein 0.3s ease; }
+.page.active{ display:block; }
+@keyframes fadein{ from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);} }
+
+.page-header{ margin-bottom:22px; display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--desk-rule); padding-bottom:14px; }
+.page-header p{ color:var(--text-dim); font-size:13px; max-width:760px; line-height:1.55; }
+
+.skeleton{ background: linear-gradient(90deg, var(--desk-2) 25%, var(--desk-3) 37%, var(--desk-2) 63%); background-size:400% 100%; animation: shimmer 1.4s ease infinite; }
+@keyframes shimmer{ 0%{background-position:100% 0;} 100%{background-position:0 0;} }
+
+/* ---------- HEALTH SCORE HERO (Manifest header block + ink stamp) ---------- */
+.health-hero{
+  display:grid; grid-template-columns: 240px 1fr; gap:0; margin-bottom:20px;
+  background: var(--paper);
+  border:1px solid var(--paper-3);
+  position:relative; overflow:hidden; box-shadow: 4px 4px 0 rgba(0,0,0,0.3);
+}
+@media(max-width:800px){ .health-hero{ grid-template-columns:1fr; } }
+.health-gauge-wrap{ display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; border-right:1px dashed var(--rule-paper); }
+@media(max-width:800px){ .health-gauge-wrap{ border-right:none; border-bottom:1px dashed var(--rule-paper); } }
+.health-score-label{ font-family:var(--font-mono); font-size:10px; color:var(--ink-dim); text-transform:uppercase; letter-spacing:0.1em; margin-top:6px; }
+.health-rating{ font-family:var(--font-display); font-weight:700; font-size:14px; text-transform:uppercase; letter-spacing:0.05em; margin-top:4px; }
+.health-breakdown{ display:grid; grid-template-columns:repeat(3,1fr); gap:0; padding:20px 24px; }
+.health-domain{ padding:6px 10px 6px 0; }
+.health-domain-name{ font-size:11px; color:var(--ink-dim); margin-bottom:6px; display:flex; justify-content:space-between; font-family:var(--font-mono); text-transform:uppercase; letter-spacing:0.03em; }
+.health-bar{ height:6px; background:var(--paper-3); overflow:hidden; }
+.health-bar-fill{ height:100%; transition: width 1s ease; }
+
+/* alerts (telex strip) */
+.alert-list{ display:flex; flex-direction:column; gap:0; }
+.alert-item{ display:flex; gap:12px; align-items:flex-start; padding:11px 4px; border-bottom:1px dashed var(--desk-rule); }
+.alert-item:last-child{ border-bottom:none; }
+.alert-icon{ font-family:var(--font-mono); font-size:9px; font-weight:700; padding:2px 6px; border-radius:2px; text-transform:uppercase; letter-spacing:0.03em; white-space:nowrap; margin-top:2px; border:1px solid; }
+.alert-item.critical .alert-icon{ color:var(--stamp-red); border-color:var(--stamp-red); background:rgba(156,58,43,0.1); }
+.alert-item.warning .alert-icon{ color:var(--stamp-amber); border-color:var(--stamp-amber); background:rgba(185,120,42,0.1); }
+.alert-item.good .alert-icon{ color:var(--stamp-green); border-color:var(--stamp-green); background:rgba(62,107,73,0.1); }
+.alert-title{ font-weight:600; font-size:13px; margin-bottom:2px; }
+.alert-detail{ font-size:12px; color:var(--text-dim); line-height:1.5; }
+
+/* ---------- KPI CARDS (ticket stubs) ---------- */
+.kpi-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(200px,1fr)); gap:12px; margin-bottom:22px; }
+.kpi-card{
+  background: var(--paper); border:1px solid var(--paper-3);
+  padding:14px 16px 14px 20px; position:relative; box-shadow:3px 3px 0 rgba(0,0,0,0.25);
+}
+.kpi-card::before{
+  content:""; position:absolute; top:0; left:0; bottom:0; width:8px;
+  background-image: radial-gradient(circle, var(--desk) 2px, transparent 2.4px);
+  background-size: 8px 10px; background-position: 0 2px;
+}
+.kpi-label{ font-family:var(--font-mono); font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-dim); margin-bottom:8px; }
+.kpi-value{ font-family:var(--font-display); font-size:26px; font-weight:700; line-height:1; color:var(--ink); }
+.kpi-value small{ font-size:13px; font-weight:500; color:var(--ink-dim); font-family:var(--font-mono); }
+.kpi-meta{ display:flex; justify-content:space-between; align-items:center; margin-top:9px; }
+.kpi-delta{ font-family:var(--font-mono); font-size:10.5px; font-weight:700; }
+.kpi-delta.good{ color:var(--stamp-green); } .kpi-delta.warn{ color:var(--stamp-amber); } .kpi-delta.bad{ color:var(--stamp-red); }
+.kpi-target{ font-family:var(--font-mono); font-size:9.5px; color:var(--ink-dim); margin-top:6px; padding-top:6px; border-top:1px dashed var(--rule-paper); }
+.status-dot{ width:6px; height:6px; border-radius:50%; display:inline-block; margin-right:5px; }
+.status-dot.good{ background:var(--stamp-green); } .status-dot.warn{ background:var(--stamp-amber); } .status-dot.bad{ background:var(--stamp-red); }
+
+/* business impact cards */
+.impact-card{ background: var(--paper); border:1px solid var(--paper-3); padding:18px 20px; box-shadow:3px 3px 0 rgba(0,0,0,0.25); border-left:4px solid var(--stamp-amber); }
+.impact-card .kpi-value{ font-size:30px; }
+.impact-card.savings{ border-left-color: var(--stamp-green); }
+
+/* grid / panels */
+.grid-2{ display:grid; grid-template-columns:1.3fr 1fr; gap:16px; margin-bottom:16px; }
+.grid-2b{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
+.grid-3{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-bottom:16px; }
+@media(max-width:1100px){ .grid-2, .grid-2b, .grid-3{ grid-template-columns:1fr; } }
+
+.panel{ background: var(--desk-2); border:1px solid var(--desk-rule); padding:18px 20px; }
+.panel h3{ font-family:var(--font-display); font-size:16px; font-weight:700; margin-bottom:2px; display:flex; align-items:center; justify-content:space-between; text-transform:uppercase; letter-spacing:0.01em; }
+.panel .panel-sub{ font-size:11px; color:var(--text-faint); margin-bottom:14px; font-family:var(--font-mono); text-transform:uppercase; letter-spacing:0.02em; }
+.chart-wrap{ position:relative; height:260px; }
+.chart-wrap.short{ height:200px; }
+.chart-wrap.tall{ height:340px; }
+
+table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+th{ text-align:left; font-family:var(--font-mono); font-size:9.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-faint); padding:8px 10px; border-bottom:1px solid var(--desk-rule); position:sticky; top:0; background:var(--desk-2); }
+td{ padding:9px 10px; border-bottom:1px solid var(--desk-rule); color:var(--text-dim); font-family:var(--font-body); }
+td.mono{ font-family:var(--font-mono); }
+tr:nth-child(even) td{ background:rgba(255,255,255,0.015); }
+tr:hover td{ background:rgba(185,120,42,0.06); color:var(--text); }
+td.num{ text-align:right; font-family:var(--font-mono); } th.num{ text-align:right; }
+.table-scroll{ max-height:420px; overflow-y:auto; }
+
+.badge{ display:inline-block; padding:2px 8px; font-size:10px; font-family:var(--font-mono); font-weight:700; letter-spacing:0.03em; text-transform:uppercase; border:1px solid; border-radius:2px; }
+.badge.high{ background:rgba(156,58,43,0.1); color:var(--stamp-red); border-color:var(--stamp-red); }
+.badge.medium{ background:rgba(185,120,42,0.1); color:var(--stamp-amber); border-color:var(--stamp-amber); }
+.badge.low{ background:rgba(62,107,73,0.1); color:var(--stamp-green); border-color:var(--stamp-green); }
+.badge.a{ background:rgba(44,85,115,0.1); color:var(--stamp-blue); border-color:var(--stamp-blue); }
+.badge.b{ background:rgba(185,120,42,0.1); color:var(--stamp-amber); border-color:var(--stamp-amber); }
+.badge.c{ background:rgba(156,58,43,0.1); color:var(--stamp-red); border-color:var(--stamp-red); }
+
+/* ---------- AI DECISION CARDS (work-order tickets) ---------- */
+.rec-card{
+  background: var(--paper); border:1px solid var(--paper-3); border-left:5px solid var(--stamp-amber);
+  padding:16px 20px; margin-bottom:10px; display:grid; grid-template-columns:130px 1fr 190px 130px; gap:16px; align-items:center;
+  color:var(--ink); box-shadow:3px 3px 0 rgba(0,0,0,0.25);
+}
+.rec-card.high{ border-left-color:var(--stamp-red); }
+.rec-card.low{ border-left-color:var(--stamp-green); }
+@media(max-width:1000px){ .rec-card{ grid-template-columns:1fr; } }
+.rec-cat{ font-family:var(--font-mono); font-size:10px; color:var(--ink-dim); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:6px; }
+.rec-title{ font-family:var(--font-display); font-size:16px; font-weight:700; margin-bottom:5px; text-transform:uppercase; }
+.rec-action{ font-size:12.5px; color:var(--ink-dim); line-height:1.5; font-family:var(--font-body); }
+.rec-side{ text-align:right; border-left:1px dashed var(--rule-paper); padding-left:16px; }
+.rec-impact{ font-family:var(--font-mono); font-size:12px; color:var(--stamp-amber); margin-bottom:4px; font-weight:700; }
+.rec-conf{ font-family:var(--font-mono); font-size:10px; color:var(--ink-dim); text-transform:uppercase; }
+.conf-bar{ width:100%; height:4px; background:var(--paper-3); margin-top:4px; overflow:hidden; }
+.conf-fill{ height:100%; background: var(--stamp-blue); }
+.btn-accept{ font-family:var(--font-mono); font-size:10.5px; padding:9px 10px; background:var(--ink); color:var(--paper); font-weight:700; border:1px solid var(--ink); cursor:pointer; transition:opacity 0.15s; text-transform:uppercase; letter-spacing:0.04em; }
+.btn-accept:hover{ opacity:0.8; }
+.btn-accept.done{ background:transparent; color:var(--stamp-green); border:1px solid var(--stamp-green); cursor:default; }
+
+/* risk heat cells */
+.heat-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:8px; }
+.heat-cell{ padding:12px 14px; border:1px solid; background:var(--desk-2); }
+.heat-cell .hname{ font-size:12px; font-weight:600; margin-bottom:4px; color:var(--text); }
+.heat-cell .hdomain{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-faint); margin-bottom:8px; text-transform:uppercase; }
+.heat-cell .hscore{ font-family:var(--font-mono); font-size:20px; font-weight:700; }
+
+/* scenario buttons */
+.scenario-bar{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
+.scenario-btn{ font-family:var(--font-mono); font-size:11px; padding:9px 16px; background:var(--desk-2); border:1px solid var(--desk-rule); color:var(--text-dim); cursor:pointer; transition:all 0.15s; text-transform:uppercase; letter-spacing:0.03em; }
+.scenario-btn:hover{ border-color: var(--stamp-amber); color:var(--text); }
+.scenario-btn.active{ background: var(--paper); color:var(--ink); border-color:var(--paper); font-weight:700; }
+
+/* forecast horizon toggle */
+.horizon-toggle{ display:flex; gap:0; border:1px solid var(--desk-rule); }
+.horizon-btn{ font-family:var(--font-mono); font-size:10.5px; padding:6px 14px; background:var(--desk-2); border:none; border-right:1px solid var(--desk-rule); color:var(--text-dim); cursor:pointer; text-transform:uppercase; }
+.horizon-btn:last-child{ border-right:none; }
+.horizon-btn.active{ background:var(--paper); color:var(--ink); font-weight:700; }
+
+/* supply chain map */
+.map-wrap{ position:relative; }
+.map-legend{ display:flex; gap:16px; margin-top:10px; font-family:var(--font-mono); font-size:10.5px; color:var(--text-dim); text-transform:uppercase; }
+.map-legend span{ display:flex; align-items:center; gap:6px; }
+.legend-dot{ width:8px; height:8px; border-radius:50%; }
+
+/* benchmark bars */
+.bench-row{ margin-bottom:18px; }
+.bench-label{ display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px; font-family:var(--font-mono); }
+.bench-track{ position:relative; height:20px; background:var(--desk-3); }
+.bench-marker{ position:absolute; top:-4px; width:2px; height:28px; }
+.bench-fill{ height:100%; background: var(--stamp-blue); }
+
+/* chat widget (telex terminal) */
+#chatBtn{
+  position:fixed; bottom:24px; right:24px; width:52px; height:52px; border-radius:50%;
+  background: var(--paper); border:2px solid var(--ink); cursor:pointer;
+  box-shadow: 3px 3px 0 rgba(0,0,0,0.4); z-index:100; font-family:var(--font-mono); font-weight:700; font-size:12px; color:var(--ink);
+  display:flex; align-items:center; justify-content:center; transition:transform 0.15s;
+}
+#chatBtn:hover{ transform:translate(-1px,-1px); box-shadow: 4px 4px 0 rgba(0,0,0,0.4); }
+#chatPanel{
+  position:fixed; bottom:88px; right:24px; width:360px; max-height:520px; background:var(--desk-2);
+  border:1px solid var(--desk-rule); z-index:101; display:none; flex-direction:column;
+  box-shadow:6px 6px 0 rgba(0,0,0,0.4); overflow:hidden;
+}
+#chatPanel.open{ display:flex; }
+.chat-header{ padding:14px 16px; border-bottom:1px solid var(--desk-rule); display:flex; justify-content:space-between; align-items:center; background:var(--paper); color:var(--ink); }
+.chat-header b{ font-family:var(--font-display); font-size:15px; text-transform:uppercase; }
+.chat-header .chat-sub{ font-family:var(--font-mono); font-size:9px; color:var(--ink-dim); text-transform:uppercase; }
+.chat-close{ background:none; border:none; color:var(--ink); cursor:pointer; font-size:16px; }
+.chat-body{ flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
+.chat-msg{ font-size:12.5px; line-height:1.5; padding:9px 12px; max-width:88%; border:1px solid var(--desk-rule); }
+.chat-msg.bot{ background:var(--desk-3); align-self:flex-start; }
+.chat-msg.user{ background:var(--paper); color:var(--ink); border-color:var(--paper-3); align-self:flex-end; }
+.chat-suggestions{ display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 10px 14px; }
+.chat-chip{ font-family:var(--font-mono); font-size:9.5px; padding:5px 10px; background:var(--desk-3); border:1px solid var(--desk-rule); color:var(--text-dim); cursor:pointer; text-transform:uppercase; }
+.chat-chip:hover{ border-color:var(--stamp-amber); color:var(--text); }
+.chat-input-row{ display:flex; gap:8px; padding:12px; border-top:1px solid var(--desk-rule); }
+.chat-input-row input{ flex:1; background:var(--desk); border:1px solid var(--desk-rule); padding:9px 12px; color:var(--text); font-family:var(--font-mono); font-size:12px; outline:none; }
+.chat-input-row button{ background:var(--paper); border:1px solid var(--paper-3); padding:0 14px; color:var(--ink); cursor:pointer; font-size:14px; font-weight:700; }
+
+.footer-note{ margin-top:30px; padding-top:16px; border-top:1px dashed var(--desk-rule); font-family:var(--font-mono); font-size:10px; color:var(--text-faint); line-height:1.8; text-transform:uppercase; letter-spacing:0.02em; }
+.data-flag{ font-family:var(--font-mono); font-size:10.5px; color:var(--ink-dim); background:var(--paper-2); border:1px dashed var(--rule-paper); padding:9px 12px; margin-top:10px; line-height:1.6; }
+
+/* ---------- MOBILE ---------- */
+@media(max-width:880px){
+  body{ flex-direction:column; }
+  .sidebar{ position:fixed; left:0; top:0; height:100vh; transform:translateX(-100%); z-index:200; box-shadow:20px 0 60px rgba(0,0,0,0.6); }
+  .sidebar.open{ transform:translateX(0); }
+  .hamburger{ display:flex; align-items:center; justify-content:center; width:36px; height:36px; background:var(--desk-2); border:1px solid var(--desk-rule); color:var(--text); font-size:16px; cursor:pointer; }
+  .main{ width:100%; }
+  .topbar{ padding:14px 16px; }
+  .page{ padding:18px 16px 50px 16px; }
+  .filter-bar{ padding:10px 16px; }
+  .health-hero{ padding:0; }
+  .rec-card{ grid-template-columns:1fr; }
+  #chatPanel{ width:92vw; right:4vw; }
+}
+</style>
+</head>
+<body>
+<div class="sidebar" id="sidebar">
+  <div class="brand">
+    <div style="display:flex; align-items:center; justify-content:space-between;">
+      <div class="brand-mark"><div class="brand-logo">S·S</div> SupplySphere</div>
+      <button class="hamburger" id="closeSidebar" style="display:none">✕</button>
+    </div>
+    <div class="brand-sub"><span class="brand-dot"></span> Freight &amp; Supply Chain Control Desk</div>
+  </div>
+  <div class="sidebar-search">
+    <input type="text" id="globalSearch" placeholder="SEARCH MANIFEST — SUPPLIER, SKU, CUSTOMER...">
+    <div id="globalSearchResults"></div>
+  </div>
+  <nav id="navList"></nav>
+  <div class="sidebar-footer">
+    DATA WINDOW<br><span id="dateRangeFooter">—</span><br><br>
+    GENERATED <span id="generatedFooter">—</span>
+  </div>
+</div>
+
+<div class="main">
+  <div class="ticker-bar"><div class="ticker-track" id="tickerTrack"></div></div>
+  <div class="topbar">
+    <div class="topbar-left">
+      <button class="hamburger" id="openSidebar" style="display:none">☰</button>
+      <div>
+        <h1 id="pageTitle">Executive Command Center</h1>
+        <div class="date-range" id="pageDateRange">—</div>
+      </div>
+      <div class="status-chip"><span class="dot"></span> DESK ACTIVE</div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn" id="btnCSV">CSV</button>
+      <button class="btn" id="btnXLSX">Excel</button>
+      <button class="btn" id="btnPDF">PDF</button>
+      <button class="btn" id="btnPrint">Print</button>
+      <button class="btn" id="btnShare">Share</button>
+    </div>
+  </div>
+  <div class="filter-bar" id="filterBar"></div>
+  <div id="pages"></div>
+</div>
+
+<button id="chatBtn">TX</button>
+<div id="chatPanel">
+  <div class="chat-header">
+    <div><b>Desk Analyst</b><div class="chat-sub">Q&amp;A over this manifest's live figures</div></div>
+    <button class="chat-close" id="chatClose">✕</button>
+  </div>
+  <div class="chat-body" id="chatBody"></div>
+  <div class="chat-suggestions" id="chatSuggestions"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Ask about inventory, suppliers, risk...">
+    <button id="chatSend">➤</button>
+  </div>
+</div>
+
+<!-- placeholder: data + scripts appended in part 2 -->
+<script id="dashboard-data" type="application/json">{"executive": {"total_revenue": 78407365.0, "total_procurement_cost": 135315599.0, "gross_margin_pct": 39.4, "sales_on_time_pct": 63.2, "po_on_time_pct": 57.6, "shipment_on_time_pct": 87.7, "total_inventory_value": 50986051.0, "stockout_rate_pct": 0.0, "excess_rate_pct": 46.0, "avg_supplier_reliability_pct": 87.0, "avg_customer_otif_target_pct": 96.3, "fill_rate_pct": 100.0, "n_customers": 500, "n_suppliers": 100, "n_products": 1000, "n_factories": 10, "n_warehouses": 30, "n_sales_orders": 50000, "n_purchase_orders": 20000, "n_shipments": 100000}, "revenue_trend": {"labels": ["2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"], "values": [6627845.0, 6756851.0, 6587216.0, 6318575.0, 6474530.0, 6583030.0, 6419484.0, 6652072.0, 6280439.0, 6924984.0, 6824562.0, 5957776.0]}, "procurement_trend": {"labels": ["2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"], "values": [10804110.0, 11943280.0, 11754313.0, 11154580.0, 12023084.0, 11286898.0, 11454882.0, 10998318.0, 11149656.0, 11002343.0, 11880893.0, 9863240.0]}, "procurement": {"total_spend": 135315599.0, "avg_lead_time_reliability": 87.0, "po_on_time_pct": 57.6, "avg_delay_days": -0.11, "top_suppliers": [{"name": "Miller-Carter Raw Materials", "country": "Port Craig", "spend": 1700962.0, "on_time_pct": 67.5, "reliability_pct": 96.5}, {"name": "Lewis-Murphy Raw Materials", "country": "East Mary", "spend": 1662812.0, "on_time_pct": 53.4, "reliability_pct": 85.0}, {"name": "Horton-Cross Raw Materials", "country": "New Thomashaven", "spend": 1637495.0, "on_time_pct": 58.8, "reliability_pct": 93.2}, {"name": "Allen Group Raw Materials", "country": "Davidborough", "spend": 1612825.0, "on_time_pct": 55.9, "reliability_pct": 90.4}, {"name": "Perez Inc Raw Materials", "country": "Coxberg", "spend": 1592906.0, "on_time_pct": 57.8, "reliability_pct": 79.5}, {"name": "Smith-Baker Raw Materials", "country": "Lake Kristahaven", "spend": 1583793.0, "on_time_pct": 62.9, "reliability_pct": 87.2}, {"name": "Gomez PLC Raw Materials", "country": "West Erik", "spend": 1582749.0, "on_time_pct": 54.1, "reliability_pct": 77.2}, {"name": "Garcia-Yu Raw Materials", "country": "Nicolebury", "spend": 1564402.0, "on_time_pct": 54.1, "reliability_pct": 83.1}, {"name": "Garcia-Jennings Raw Materials", "country": "Port Anne", "spend": 1553167.0, "on_time_pct": 56.7, "reliability_pct": 82.4}, {"name": "Ramos-Lewis Raw Materials", "country": "Lake Lance", "spend": 1539696.0, "on_time_pct": 55.4, "reliability_pct": 94.4}], "worst_reliability_suppliers": [{"name": "Davis, Davidson and Vargas Raw Materials", "reliability_pct": 75.0, "on_time_pct": 41.7, "avg_delay": 0.66, "spend": 1327882.0}, {"name": "Navarro, Marsh and Hurst Raw Materials", "reliability_pct": 75.1, "on_time_pct": 56.1, "avg_delay": 0.05, "spend": 1028721.0}, {"name": "Campbell LLC Raw Materials", "reliability_pct": 75.2, "on_time_pct": 45.9, "avg_delay": 0.59, "spend": 1376931.0}, {"name": "Stone PLC Raw Materials", "reliability_pct": 75.2, "on_time_pct": 53.4, "avg_delay": 0.47, "spend": 1112160.0}, {"name": "Wilson, Jordan and Campbell Raw Materials", "reliability_pct": 75.4, "on_time_pct": 49.5, "avg_delay": 0.28, "spend": 1488363.0}, {"name": "Brewer-Henry Raw Materials", "reliability_pct": 75.9, "on_time_pct": 55.9, "avg_delay": 0.26, "spend": 1252114.0}, {"name": "Yu Inc Raw Materials", "reliability_pct": 75.9, "on_time_pct": 52.7, "avg_delay": -0.08, "spend": 1488145.0}, {"name": "Carter Inc Raw Materials", "reliability_pct": 76.6, "on_time_pct": 47.5, "avg_delay": 0.22, "spend": 1291826.0}, {"name": "King-Martinez Raw Materials", "reliability_pct": 76.7, "on_time_pct": 51.4, "avg_delay": 0.34, "spend": 1228862.0}, {"name": "Gomez PLC Raw Materials", "reliability_pct": 77.2, "on_time_pct": 54.1, "avg_delay": 0.02, "spend": 1582749.0}], "reliability_distribution": {"labels": ["<80%", "80-90%", "90-95%", "95-99%", "99-100%"], "values": [22, 38, 24, 13, 3]}}, "inventory": {"total_value": 50986051.0, "stockout_rate_pct": 0.0, "excess_rate_pct": 46.0, "avg_days_of_cover": 11.7, "n_stockout_skus": 0, "n_excess_skus": 6201, "value_by_category": {"labels": ["Laundry", "Personal Care", "Dairy", "Snacks", "Beverages"], "values": [20121723.0, 17999608.0, 5528181.0, 3970396.0, 3366143.0]}, "days_of_cover_distribution": {"labels": ["0-7d", "8-14d", "15-30d", "31-60d", "60d+"], "values": [656, 8990, 3849, 0, 0]}, "top_excess_products": [{"product": "Laundry Item 0629", "on_hand": 10050, "reorder_point": 4027, "value": 148826.0}, {"product": "Laundry Item 0812", "on_hand": 9899, "reorder_point": 4181, "value": 141885.0}, {"product": "Laundry Item 0955", "on_hand": 8676, "reorder_point": 3659, "value": 129963.0}, {"product": "Laundry Item 0120", "on_hand": 7353, "reorder_point": 3425, "value": 106995.0}, {"product": "Laundry Item 0224", "on_hand": 9355, "reorder_point": 4031, "value": 106375.0}, {"product": "Personal Care Item 0371", "on_hand": 8992, "reorder_point": 4162, "value": 103685.0}, {"product": "Personal Care Item 0925", "on_hand": 8802, "reorder_point": 3550, "value": 99729.0}, {"product": "Personal Care Item 0055", "on_hand": 9028, "reorder_point": 3660, "value": 97043.0}], "turnover": 0.93, "fill_rate_pct": 100.0, "working_capital": 50986051.0}, "warehouse": {"avg_utilization_pct": 1.4, "n_over_90pct": 0, "n_under_40pct": 30, "total_monthly_cost": 1426697.0, "top_utilized": [{"name": "Global Hub - North Christopherside RDC", "city": "Lake Rachelbury", "country": "Montserrat", "utilization_pct": 2.9}, {"name": "Global Hub - Barbaramouth RDC", "city": "Lake Erika", "country": "Moldova", "utilization_pct": 2.9}, {"name": "Global Hub - North Marieberg RDC", "city": "Bradleyville", "country": "Angola", "utilization_pct": 2.3}, {"name": "Global Hub - Nicholaston RDC", "city": "East Suzanne", "country": "British Indian Ocean Territory (Chagos Archipelago)", "utilization_pct": 2.3}, {"name": "Global Hub - New Julie RDC", "city": "Garciachester", "country": "Uruguay", "utilization_pct": 2.2}, {"name": "Global Hub - Rhodesside RDC", "city": "Novakmouth", "country": "Antarctica (the territory South of 60 deg S)", "utilization_pct": 2.2}, {"name": "Global Hub - Williamsbury RDC", "city": "South Ashley", "country": "Ecuador", "utilization_pct": 2.0}, {"name": "Global Hub - Kristenmouth RDC", "city": "Ericberg", "country": "Saint Vincent and the Grenadines", "utilization_pct": 1.9}, {"name": "Global Hub - Port Tanyaside RDC", "city": "Rodriguezville", "country": "Eritrea", "utilization_pct": 1.7}, {"name": "Global Hub - Taylorport RDC", "city": "Fergusonchester", "country": "Mayotte", "utilization_pct": 1.7}], "utilization_chart": {"labels": ["Global Hub - North Christopherside RDC", "Global Hub - Barbaramouth RDC", "Global Hub - North Marieberg RDC", "Global Hub - Nicholaston RDC", "Global Hub - New Julie RDC", "Global Hub - Rhodesside RDC", "Global Hub - Williamsbury RDC", "Global Hub - Kristenmouth RDC", "Global Hub - Port Tanyaside RDC", "Global Hub - Taylorport RDC", "Global Hub - Smithhaven RDC", "Global Hub - Rochaborough RDC", "Global Hub - Nelsonland RDC", "Global Hub - Faulknerside RDC", "Global Hub - Stevenside RDC"], "values": [2.9, 2.9, 2.3, 2.3, 2.2, 2.2, 2.0, 1.9, 1.7, 1.7, 1.5, 1.5, 1.4, 1.3, 1.2]}}, "manufacturing": {"total_daily_capacity": 1718592, "avg_utilization_pct": 6.5, "total_operating_cost_per_day": 341969.0, "factories": [{"name": "FMCG Plant - Tokyo", "city": "Tokyo", "country": "Japan", "capacity": 82826, "utilization_pct": 12.1}, {"name": "FMCG Plant - Dallas", "city": "Dallas", "country": "US", "capacity": 103185, "utilization_pct": 9.6}, {"name": "FMCG Plant - Frankfurt", "city": "Frankfurt", "country": "Germany", "capacity": 100468, "utilization_pct": 9.6}, {"name": "FMCG Plant - Singapore", "city": "Singapore", "country": "Singapore", "capacity": 161919, "utilization_pct": 5.9}, {"name": "FMCG Plant - Shanghai", "city": "Shanghai", "country": "China", "capacity": 170058, "utilization_pct": 5.8}, {"name": "FMCG Plant - Atlanta", "city": "Atlanta", "country": "US", "capacity": 201880, "utilization_pct": 4.9}, {"name": "FMCG Plant - Chicago", "city": "Chicago", "country": "US", "capacity": 217194, "utilization_pct": 4.6}, {"name": "FMCG Plant - Sao Paulo", "city": "Sao Paulo", "country": "Brazil", "capacity": 214391, "utilization_pct": 4.4}, {"name": "FMCG Plant - Lodz", "city": "Lodz", "country": "Poland", "capacity": 221347, "utilization_pct": 4.2}, {"name": "FMCG Plant - Rotterdam", "city": "Rotterdam", "country": "Netherlands", "capacity": 245324, "utilization_pct": 3.9}]}, "transportation": {"overall_on_time_pct": 87.7, "avg_delay_days": 0.09, "n_active_lanes": 1940, "mode_split": {"labels": ["Road", "Rail", "Ocean"], "values": [1734, 164, 42]}, "top_carriers_by_volume": [{"carrier": "Global Ocean Lines", "shipments": 28189, "on_time_pct": 90.9, "avg_delay": 0.01}, {"carrier": "Apex Logistics", "shipments": 24448, "on_time_pct": 83.2, "avg_delay": 0.2}, {"carrier": "Swift Carrier", "shipments": 16562, "on_time_pct": 89.5, "avg_delay": 0.04}, {"carrier": "Atlas Air Cargo", "shipments": 10891, "on_time_pct": 87.3, "avg_delay": 0.09}, {"carrier": "IronRoad Freight", "shipments": 10168, "on_time_pct": 87.2, "avg_delay": 0.1}, {"carrier": "Titan Freight", "shipments": 9742, "on_time_pct": 87.2, "avg_delay": 0.08}], "worst_carriers": [{"carrier": "Apex Logistics", "shipments": 24448, "on_time_pct": 83.2, "avg_delay": 0.2}, {"carrier": "IronRoad Freight", "shipments": 10168, "on_time_pct": 87.2, "avg_delay": 0.1}, {"carrier": "Titan Freight", "shipments": 9742, "on_time_pct": 87.2, "avg_delay": 0.08}, {"carrier": "Atlas Air Cargo", "shipments": 10891, "on_time_pct": 87.3, "avg_delay": 0.09}, {"carrier": "Swift Carrier", "shipments": 16562, "on_time_pct": 89.5, "avg_delay": 0.04}, {"carrier": "Global Ocean Lines", "shipments": 28189, "on_time_pct": 90.9, "avg_delay": 0.01}], "avg_cost_per_lane": 2398.0, "extra": {"cost_per_mile_avg": 2.171, "freight_spend_est": 217034009.0, "late_delivery_pct": 12.3, "co2": {"methodology": "Estimated using standard freight emission factors (kg CO2 per ton-km): Road 0.062, Rail 0.022, Ocean 0.010, Air 0.500 \u2014 applied to shipped weight \u00d7 lane distance. No telematics/fuel data exists in the source; treat as an illustrative estimate.", "total_tons": 6826.6, "by_mode": {"Ocean": 138.2, "Rail": 550.9, "Road": 6137.4}}}}, "sales": {"total_revenue": 78407365.0, "top_products": [{"name": "Laundry Item 0683", "category": "Laundry", "revenue": 451232.0}, {"name": "Laundry Item 0629", "category": "Laundry", "revenue": 418589.0}, {"name": "Laundry Item 0547", "category": "Laundry", "revenue": 398300.0}, {"name": "Laundry Item 0748", "category": "Laundry", "revenue": 397740.0}, {"name": "Laundry Item 0812", "category": "Laundry", "revenue": 393134.0}, {"name": "Laundry Item 0703", "category": "Laundry", "revenue": 390656.0}, {"name": "Personal Care Item 0302", "category": "Personal Care", "revenue": 388729.0}, {"name": "Laundry Item 0998", "category": "Laundry", "revenue": 388223.0}, {"name": "Laundry Item 0940", "category": "Laundry", "revenue": 382934.0}, {"name": "Laundry Item 0440", "category": "Laundry", "revenue": 380912.0}], "top_customers": [{"name": "Burns Inc Retailer", "type": "Retailer", "country": "Puerto Rico", "revenue": 227990.0}, {"name": "Miller-Young Retailer", "type": "Retailer", "country": "Iran", "revenue": 215620.0}, {"name": "Guerrero Group Wholesaler", "type": "Wholesaler", "country": "Uzbekistan", "revenue": 215365.0}, {"name": "Dillon-Beard Retailer", "type": "Retailer", "country": "Georgia", "revenue": 211261.0}, {"name": "Downs, Powell and Anderson Wholesaler", "type": "Wholesaler", "country": "Iraq", "revenue": 209763.0}, {"name": "Clark Ltd Retailer", "type": "Retailer", "country": "Western Sahara", "revenue": 209265.0}, {"name": "Miller, Davis and Anderson Retailer", "type": "Retailer", "country": "Burkina Faso", "revenue": 208224.0}, {"name": "Skinner Ltd Wholesaler", "type": "Wholesaler", "country": "Bulgaria", "revenue": 206641.0}, {"name": "Wagner-Miller Wholesaler", "type": "Wholesaler", "country": "Cameroon", "revenue": 206388.0}, {"name": "Taylor, Rose and Rush Wholesaler", "type": "Wholesaler", "country": "Micronesia", "revenue": 203951.0}], "revenue_by_region": {"labels": ["Hong Kong", "Cuba", "Georgia", "Palestinian Territory", "Puerto Rico", "Swaziland", "Jordan", "Guinea-Bissau", "Chile", "Iran"], "values": [1004485.0, 984037.0, 928044.0, 870581.0, 830920.0, 829758.0, 777907.0, 772002.0, 762510.0, 726949.0]}, "customer_type_split": {"labels": ["Retailer", "Wholesaler", "E-commerce"], "values": [302, 157, 41]}, "customers_below_otif_target": [{"name": "Christensen-Martin Wholesaler", "actual_pct": 49.0, "target_pct": 98, "gap": -49.0}, {"name": "Figueroa, Wilson and Gibson Retailer", "actual_pct": 51.1, "target_pct": 98, "gap": -46.9}, {"name": "Lee-White Wholesaler", "actual_pct": 52.1, "target_pct": 98, "gap": -45.9}, {"name": "Martin-Ramirez Retailer", "actual_pct": 52.6, "target_pct": 98, "gap": -45.4}, {"name": "Williams-Villanueva Retailer", "actual_pct": 53.2, "target_pct": 98, "gap": -44.8}, {"name": "Fisher-Lucero Retailer", "actual_pct": 51.3, "target_pct": 96, "gap": -44.7}, {"name": "Bolton, Smith and Wang E-commerce", "actual_pct": 54.3, "target_pct": 98, "gap": -43.7}, {"name": "Medina Group Retailer", "actual_pct": 54.4, "target_pct": 98, "gap": -43.6}, {"name": "Lewis-Perez Wholesaler", "actual_pct": 54.5, "target_pct": 98, "gap": -43.5}, {"name": "Perry, May and Liu Retailer", "actual_pct": 52.7, "target_pct": 96, "gap": -43.3}]}, "risk": {"domain_avg_risk": {"Supplier": 13.0, "Transportation": 12.5, "Warehouse": 0.0}, "top_risks": [{"entity": "Davis, Davidson and Vargas Raw Materials", "domain": "Supplier", "risk_score": 25.0}, {"entity": "Navarro, Marsh and Hurst Raw Materials", "domain": "Supplier", "risk_score": 24.9}, {"entity": "Campbell LLC Raw Materials", "domain": "Supplier", "risk_score": 24.8}, {"entity": "Stone PLC Raw Materials", "domain": "Supplier", "risk_score": 24.8}, {"entity": "Wilson, Jordan and Campbell Raw Materials", "domain": "Supplier", "risk_score": 24.6}, {"entity": "Yu Inc Raw Materials", "domain": "Supplier", "risk_score": 24.1}, {"entity": "Brewer-Henry Raw Materials", "domain": "Supplier", "risk_score": 24.1}, {"entity": "Carter Inc Raw Materials", "domain": "Supplier", "risk_score": 23.4}, {"entity": "King-Martinez Raw Materials", "domain": "Supplier", "risk_score": 23.3}, {"entity": "Gomez PLC Raw Materials", "domain": "Supplier", "risk_score": 22.8}, {"entity": "Mitchell, Goodman and Cole Raw Materials", "domain": "Supplier", "risk_score": 22.2}, {"entity": "Lewis-Clayton Raw Materials", "domain": "Supplier", "risk_score": 22.2}, {"entity": "Steele-Roberts Raw Materials", "domain": "Supplier", "risk_score": 22.1}, {"entity": "Bartlett, Brown and Martinez Raw Materials", "domain": "Supplier", "risk_score": 21.9}, {"entity": "Smith-Bowen Raw Materials", "domain": "Supplier", "risk_score": 21.7}], "overall_risk_score": 10.1, "bubble": [{"entity": "Davis, Davidson and Vargas Raw Materials", "domain": "Supplier", "probability": 25.0, "impact": 66.4, "spend": 1327882.0}, {"entity": "Navarro, Marsh and Hurst Raw Materials", "domain": "Supplier", "probability": 24.9, "impact": 51.4, "spend": 1028721.0}, {"entity": "Campbell LLC Raw Materials", "domain": "Supplier", "probability": 24.8, "impact": 68.8, "spend": 1376931.0}, {"entity": "Stone PLC Raw Materials", "domain": "Supplier", "probability": 24.8, "impact": 55.6, "spend": 1112160.0}, {"entity": "Wilson, Jordan and Campbell Raw Materials", "domain": "Supplier", "probability": 24.6, "impact": 74.4, "spend": 1488363.0}, {"entity": "Brewer-Henry Raw Materials", "domain": "Supplier", "probability": 24.1, "impact": 62.6, "spend": 1252114.0}, {"entity": "Yu Inc Raw Materials", "domain": "Supplier", "probability": 24.1, "impact": 74.4, "spend": 1488145.0}, {"entity": "Carter Inc Raw Materials", "domain": "Supplier", "probability": 23.4, "impact": 64.6, "spend": 1291826.0}, {"entity": "King-Martinez Raw Materials", "domain": "Supplier", "probability": 23.3, "impact": 61.4, "spend": 1228862.0}, {"entity": "Gomez PLC Raw Materials", "domain": "Supplier", "probability": 22.8, "impact": 79.1, "spend": 1582749.0}, {"entity": "Global Hub - North Christopherside RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Barbaramouth RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - North Marieberg RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Nicholaston RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - New Julie RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Rhodesside RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Williamsbury RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Kristenmouth RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Port Tanyaside RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Global Hub - Taylorport RDC", "domain": "Warehouse", "probability": 0, "impact": 40, "spend": 0}, {"entity": "Apex Logistics", "domain": "Transportation", "probability": 16.8, "impact": 100, "spend": 0}, {"entity": "IronRoad Freight", "domain": "Transportation", "probability": 12.8, "impact": 100, "spend": 0}, {"entity": "Titan Freight", "domain": "Transportation", "probability": 12.8, "impact": 100, "spend": 0}, {"entity": "Atlas Air Cargo", "domain": "Transportation", "probability": 12.7, "impact": 100, "spend": 0}, {"entity": "Swift Carrier", "domain": "Transportation", "probability": 10.5, "impact": 100, "spend": 0}, {"entity": "Global Ocean Lines", "domain": "Transportation", "probability": 9.1, "impact": 100, "spend": 0}]}, "ai_recommendations": [{"category": "Supplier", "priority": "High", "title": "Review contract with Davis, Davidson and Vargas Raw Materials", "action": "Reliability at 75.0% is below target. Recommend dual-sourcing critical SKUs or renegotiating lead-time SLAs.", "impact": "$1,327,882 annual spend at risk", "confidence": 92}, {"category": "Supplier", "priority": "High", "title": "Review contract with Navarro, Marsh and Hurst Raw Materials", "action": "Reliability at 75.1% is below target. Recommend dual-sourcing critical SKUs or renegotiating lead-time SLAs.", "impact": "$1,028,721 annual spend at risk", "confidence": 92}, {"category": "Supplier", "priority": "High", "title": "Review contract with Campbell LLC Raw Materials", "action": "Reliability at 75.2% is below target. Recommend dual-sourcing critical SKUs or renegotiating lead-time SLAs.", "impact": "$1,376,931 annual spend at risk", "confidence": 92}, {"category": "Supplier", "priority": "High", "title": "Review contract with Stone PLC Raw Materials", "action": "Reliability at 75.2% is below target. Recommend dual-sourcing critical SKUs or renegotiating lead-time SLAs.", "impact": "$1,112,160 annual spend at risk", "confidence": 92}, {"category": "Supplier", "priority": "High", "title": "Review contract with Wilson, Jordan and Campbell Raw Materials", "action": "Reliability at 75.4% is below target. Recommend dual-sourcing critical SKUs or renegotiating lead-time SLAs.", "impact": "$1,488,363 annual spend at risk", "confidence": 92}, {"category": "Inventory", "priority": "Medium", "title": "Reduce excess stock: Laundry Item 0629", "action": "Quantity on hand significantly exceeds reorder point. Recommend a promotional push or pausing replenishment for this SKU.", "impact": "$148,826 tied up in excess inventory", "confidence": 88}, {"category": "Inventory", "priority": "Medium", "title": "Reduce excess stock: Laundry Item 0812", "action": "Quantity on hand significantly exceeds reorder point. Recommend a promotional push or pausing replenishment for this SKU.", "impact": "$141,885 tied up in excess inventory", "confidence": 88}, {"category": "Inventory", "priority": "Medium", "title": "Reduce excess stock: Laundry Item 0955", "action": "Quantity on hand significantly exceeds reorder point. Recommend a promotional push or pausing replenishment for this SKU.", "impact": "$129,963 tied up in excess inventory", "confidence": 88}, {"category": "Inventory", "priority": "Medium", "title": "Reduce excess stock: Laundry Item 0120", "action": "Quantity on hand significantly exceeds reorder point. Recommend a promotional push or pausing replenishment for this SKU.", "impact": "$106,995 tied up in excess inventory", "confidence": 88}, {"category": "Inventory", "priority": "Medium", "title": "Reduce excess stock: Laundry Item 0224", "action": "Quantity on hand significantly exceeds reorder point. Recommend a promotional push or pausing replenishment for this SKU.", "impact": "$106,375 tied up in excess inventory", "confidence": 88}, {"category": "Transportation", "priority": "Medium", "title": "Penalize / replace carrier: Apex Logistics", "action": "On-time rate of 83.2% across 24448 shipments falls short of SLA. Recommend freight penalty clause or reallocating volume to top carriers.", "impact": "Avg delay 0.2 days per shipment", "confidence": 90}, {"category": "Transportation", "priority": "Medium", "title": "Penalize / replace carrier: IronRoad Freight", "action": "On-time rate of 87.2% across 10168 shipments falls short of SLA. Recommend freight penalty clause or reallocating volume to top carriers.", "impact": "Avg delay 0.1 days per shipment", "confidence": 90}, {"category": "Transportation", "priority": "Medium", "title": "Penalize / replace carrier: Titan Freight", "action": "On-time rate of 87.2% across 9742 shipments falls short of SLA. Recommend freight penalty clause or reallocating volume to top carriers.", "impact": "Avg delay 0.08 days per shipment", "confidence": 90}, {"category": "Transportation", "priority": "Medium", "title": "Penalize / replace carrier: Atlas Air Cargo", "action": "On-time rate of 87.3% across 10891 shipments falls short of SLA. Recommend freight penalty clause or reallocating volume to top carriers.", "impact": "Avg delay 0.09 days per shipment", "confidence": 90}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Atlanta", "action": "Implied utilization near 4.9% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$30,508/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Chicago", "action": "Implied utilization near 4.6% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$41,697/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Dallas", "action": "Implied utilization near 9.6% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$22,357/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Rotterdam", "action": "Implied utilization near 3.9% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$37,251/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Frankfurt", "action": "Implied utilization near 9.6% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$35,522/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Lodz", "action": "Implied utilization near 4.2% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$38,943/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Singapore", "action": "Implied utilization near 5.9% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$33,391/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Shanghai", "action": "Implied utilization near 5.8% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$31,051/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Tokyo", "action": "Implied utilization near 12.1% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$29,066/day fixed operating cost", "confidence": 80}, {"category": "Manufacturing", "priority": "Low", "title": "Reassess capacity at FMCG Plant - Sao Paulo", "action": "Implied utilization near 4.4% suggests overcapacity relative to current order volume. Consider consolidating production or reducing shift schedules.", "impact": "$42,182/day fixed operating cost", "confidence": 80}], "meta": {"generated": "2026-07-21", "date_range": "2025-06-01 to 2026-05-27"}, "health": {"overall": 56.0, "rating": "Fair", "domains": {"Procurement": 72.3, "Manufacturing": 0, "Inventory": 63.2, "Transportation": 87.7, "Sales": 49.9, "Customer Service": 63.2}}, "alerts": [{"severity": "critical", "title": "Critical Supplier Risk", "detail": "Davis, Davidson and Vargas Raw Materials reliability at 75.0% \u2014 $1,327,882 in annual spend exposed."}, {"severity": "warning", "title": "High Excess Inventory", "detail": "Laundry Item 0629 holding $148,826 above reorder needs."}, {"severity": "critical", "title": "Late Deliveries", "detail": "Apex Logistics on-time rate only 83.2% across 24448 shipments."}, {"severity": "warning", "title": "Revenue Trend", "detail": "Revenue is down 10.1% from the start to end of the data window."}, {"severity": "good", "title": "Warehouse Utilization", "detail": "Global Hub - North Christopherside RDC running at 2.9% capacity."}], "business_impact": {"working_capital_blocked": 50986051.0, "wc_trend_pct": 4.6, "potential_savings": 985963.0}, "kpi_periods": {"revenue": {"current": 39694219.0, "previous": 38713146.0, "target": 41810198.0, "trend_pct": 2.5, "status": "good"}, "sales_on_time": {"current": 63.2, "previous": 63.2, "target": 95, "trend_pct": 0.0, "status": "bad"}, "po_on_time": {"current": 58.2, "previous": 56.9, "target": 95, "trend_pct": 1.3, "status": "bad"}, "shipment_on_time": {"current": 87.6, "previous": 87.7, "target": 95, "trend_pct": -0.1, "status": "warn"}}, "forecast": {"revenue": {"labels": ["2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"], "history": [6627845.0, 6756851.0, 6587216.0, 6318575.0, 6474530.0, 6583030.0, 6419484.0, 6652072.0, 6280439.0, 6924984.0, 6824562.0, 5957776.0], "forecast": {"30": 6438070.0, "60": 6423320.0, "90": 6408570.0}, "slope": -14750.29}, "orders": {"labels": ["2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"], "history": [4251, 4213, 4256, 4171, 4251, 4247, 4281, 4234, 3878, 4260, 4205, 3753], "forecast": {"30": 4007.0, "60": 3983.0, "90": 3959.0}, "slope": -24.49}, "supplier_delay": {"labels": ["2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"], "history": [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0], "forecast": {"30": 0, "60": 0, "90": 0}, "slope": -0.01}, "inventory_note": "Inventory is a point-in-time snapshot in the source data (no historical time series), so inventory is projected using current value adjusted by the revenue growth trend rather than its own history.", "inventory": {"current": 50986051.0, "forecast": {"30": 50870951.0, "60": 50755850.0, "90": 50640750.0}}}, "abc_xyz": {"abc_summary": {"A": {"count": 441, "value_pct": 79.9}, "B": {"count": 297, "value_pct": 15.0}, "C": {"count": 262, "value_pct": 5.0}}, "xyz_summary": {"X": {"count": 426, "value_pct": 49.0}, "Y": {"count": 274, "value_pct": 22.2}, "Z": {"count": 300, "value_pct": 28.8}}, "matrix": [{"class": "AX", "count": 216, "value_pct": 41.4}, {"class": "AY", "count": 90, "value_pct": 15.6}, {"class": "AZ", "count": 135, "value_pct": 23.0}, {"class": "BX", "count": 118, "value_pct": 5.8}, {"class": "BY", "count": 102, "value_pct": 5.1}, {"class": "BZ", "count": 77, "value_pct": 4.1}, {"class": "CX", "count": 92, "value_pct": 1.8}, {"class": "CY", "count": 82, "value_pct": 1.5}, {"class": "CZ", "count": 88, "value_pct": 1.8}], "fast_moving": [{"product": "Snacks Item 0911", "qty_sold": 24729, "on_hand": 10108}, {"product": "Snacks Item 0592", "qty_sold": 22446, "on_hand": 4286}, {"product": "Laundry Item 0683", "qty_sold": 22336, "on_hand": 4711}, {"product": "Snacks Item 0654", "qty_sold": 22313, "on_hand": 11015}, {"product": "Dairy Item 0831", "qty_sold": 22066, "on_hand": 12746}, {"product": "Snacks Item 0557", "qty_sold": 21989, "on_hand": 20305}, {"product": "Beverages Item 0501", "qty_sold": 21849, "on_hand": 8424}, {"product": "Snacks Item 0364", "qty_sold": 21794, "on_hand": 17119}, {"product": "Dairy Item 0403", "qty_sold": 21575, "on_hand": 6168}, {"product": "Beverages Item 0776", "qty_sold": 21467, "on_hand": 18228}], "slow_moving": [{"product": "Laundry Item 0335", "qty_sold": 9590, "on_hand": 9432}, {"product": "Snacks Item 0628", "qty_sold": 10042, "on_hand": 7625}, {"product": "Dairy Item 0494", "qty_sold": 10275, "on_hand": 15569}, {"product": "Personal Care Item 0919", "qty_sold": 10806, "on_hand": 13641}, {"product": "Beverages Item 0959", "qty_sold": 11073, "on_hand": 10232}, {"product": "Dairy Item 0340", "qty_sold": 11084, "on_hand": 10239}, {"product": "Beverages Item 0927", "qty_sold": 11257, "on_hand": 15744}, {"product": "Laundry Item 0741", "qty_sold": 11316, "on_hand": 6332}, {"product": "Personal Care Item 0979", "qty_sold": 11353, "on_hand": 16031}, {"product": "Laundry Item 0849", "qty_sold": 11369, "on_hand": 8984}], "dead_stock": [{"product": "Personal Care Item 0288", "on_hand": 22301, "avg_days_of_cover": 13.0}, {"product": "Laundry Item 0224", "on_hand": 22229, "avg_days_of_cover": 13.0}, {"product": "Beverages Item 0181", "on_hand": 21756, "avg_days_of_cover": 13.0}, {"product": "Snacks Item 0020", "on_hand": 21306, "avg_days_of_cover": 12.0}, {"product": "Beverages Item 0133", "on_hand": 21220, "avg_days_of_cover": 13.0}, {"product": "Dairy Item 0167", "on_hand": 21153, "avg_days_of_cover": 13.0}, {"product": "Dairy Item 0159", "on_hand": 20883, "avg_days_of_cover": 11.0}, {"product": "Beverages Item 0295", "on_hand": 20664, "avg_days_of_cover": 13.0}, {"product": "Laundry Item 0088", "on_hand": 20576, "avg_days_of_cover": 13.0}, {"product": "Beverages Item 0243", "on_hand": 20489, "avg_days_of_cover": 12.0}], "n_dead_stock": 300}, "customer_analytics": {"segments": [{"segment": "At Risk", "count": 46, "value": 7082538.0}, {"segment": "Champions", "count": 65, "value": 11871823.0}, {"segment": "Lost", "count": 93, "value": 12919795.0}, {"segment": "Loyal Customers", "count": 113, "value": 19717376.0}, {"segment": "New / Promising", "count": 77, "value": 10832887.0}, {"segment": "Regular", "count": 106, "value": 15982946.0}], "top_clv": [{"name": "Burns Inc Retailer", "country": "Puerto Rico", "type": "Retailer", "recency_days": 0, "frequency": 116, "monetary": 227990.0, "annualized_clv": 231156.0, "segment": "Champions"}, {"name": "Miller-Young Retailer", "country": "Iran", "type": "Retailer", "recency_days": 0, "frequency": 113, "monetary": 215620.0, "annualized_clv": 218615.0, "segment": "Champions"}, {"name": "Guerrero Group Wholesaler", "country": "Uzbekistan", "type": "Wholesaler", "recency_days": 1, "frequency": 126, "monetary": 215365.0, "annualized_clv": 218356.0, "segment": "Champions"}, {"name": "Dillon-Beard Retailer", "country": "Georgia", "type": "Retailer", "recency_days": 2, "frequency": 118, "monetary": 211261.0, "annualized_clv": 214195.0, "segment": "Loyal Customers"}, {"name": "Downs, Powell and Anderson Wholesaler", "country": "Iraq", "type": "Wholesaler", "recency_days": 0, "frequency": 128, "monetary": 209763.0, "annualized_clv": 212676.0, "segment": "Champions"}, {"name": "Clark Ltd Retailer", "country": "Western Sahara", "type": "Retailer", "recency_days": 1, "frequency": 115, "monetary": 209265.0, "annualized_clv": 212171.0, "segment": "Loyal Customers"}, {"name": "Miller, Davis and Anderson Retailer", "country": "Burkina Faso", "type": "Retailer", "recency_days": 1, "frequency": 104, "monetary": 208224.0, "annualized_clv": 211116.0, "segment": "Loyal Customers"}, {"name": "Skinner Ltd Wholesaler", "country": "Bulgaria", "type": "Wholesaler", "recency_days": 1, "frequency": 115, "monetary": 206641.0, "annualized_clv": 209511.0, "segment": "Champions"}, {"name": "Wagner-Miller Wholesaler", "country": "Cameroon", "type": "Wholesaler", "recency_days": 0, "frequency": 110, "monetary": 206388.0, "annualized_clv": 209254.0, "segment": "Champions"}, {"name": "Taylor, Rose and Rush Wholesaler", "country": "Micronesia", "type": "Wholesaler", "recency_days": 1, "frequency": 112, "monetary": 203951.0, "annualized_clv": 206784.0, "segment": "Champions"}, {"name": "Mitchell, Dorsey and Cohen Retailer", "country": "Grenada", "type": "Retailer", "recency_days": 1, "frequency": 105, "monetary": 203793.0, "annualized_clv": 206624.0, "segment": "Loyal Customers"}, {"name": "Wang Ltd Retailer", "country": "India", "type": "Retailer", "recency_days": 3, "frequency": 97, "monetary": 201784.0, "annualized_clv": 204586.0, "segment": "At Risk"}, {"name": "White, Coleman and Barry Retailer", "country": "Kiribati", "type": "Retailer", "recency_days": 0, "frequency": 131, "monetary": 201559.0, "annualized_clv": 204359.0, "segment": "Champions"}, {"name": "Nielsen-Mendoza Retailer", "country": "Saint Kitts and Nevis", "type": "Retailer", "recency_days": 2, "frequency": 112, "monetary": 201096.0, "annualized_clv": 203889.0, "segment": "Loyal Customers"}, {"name": "Miranda, Reese and Johnson Retailer", "country": "Malaysia", "type": "Retailer", "recency_days": 2, "frequency": 108, "monetary": 198120.0, "annualized_clv": 200872.0, "segment": "Loyal Customers"}], "otif_distribution": {"labels": ["<50%", "50-70%", "70-85%", "85-95%", "95-100%"], "values": [1, 456, 43, 0, 0]}}, "supplier_scorecard": {"data_note": "Quality/defect rate and payment terms are not present in the source dataset \u2014 shown only where reliability, on-time delivery, lead time, and spend are directly measurable.", "suppliers": [{"name": "Miller-Carter Raw Materials", "country": "Fiji", "reliability_pct": 96.5, "on_time_pct": 67.5, "avg_delay": -0.51, "spend": 1700962.0, "avg_unit_cost": 4.26, "risk_score": 3.5}, {"name": "Lewis-Murphy Raw Materials", "country": "Nigeria", "reliability_pct": 85.0, "on_time_pct": 53.4, "avg_delay": -0.14, "spend": 1662812.0, "avg_unit_cost": 4.25, "risk_score": 15.0}, {"name": "Horton-Cross Raw Materials", "country": "Cayman Islands", "reliability_pct": 93.2, "on_time_pct": 58.8, "avg_delay": -0.38, "spend": 1637495.0, "avg_unit_cost": 4.15, "risk_score": 6.8}, {"name": "Allen Group Raw Materials", "country": "Belarus", "reliability_pct": 90.4, "on_time_pct": 55.9, "avg_delay": -0.19, "spend": 1612825.0, "avg_unit_cost": 4.55, "risk_score": 9.6}, {"name": "Perez Inc Raw Materials", "country": "Malawi", "reliability_pct": 79.5, "on_time_pct": 57.8, "avg_delay": 0.1, "spend": 1592906.0, "avg_unit_cost": 4.19, "risk_score": 20.5}, {"name": "Smith-Baker Raw Materials", "country": "Gabon", "reliability_pct": 87.2, "on_time_pct": 62.9, "avg_delay": -0.18, "spend": 1583793.0, "avg_unit_cost": 3.79, "risk_score": 12.8}, {"name": "Gomez PLC Raw Materials", "country": "Reunion", "reliability_pct": 77.2, "on_time_pct": 54.1, "avg_delay": 0.02, "spend": 1582749.0, "avg_unit_cost": 4.04, "risk_score": 22.8}, {"name": "Garcia-Yu Raw Materials", "country": "Sao Tome and Principe", "reliability_pct": 83.1, "on_time_pct": 54.1, "avg_delay": 0.08, "spend": 1564402.0, "avg_unit_cost": 4.07, "risk_score": 16.9}, {"name": "Garcia-Jennings Raw Materials", "country": "Bangladesh", "reliability_pct": 82.4, "on_time_pct": 56.7, "avg_delay": 0.0, "spend": 1553167.0, "avg_unit_cost": 3.87, "risk_score": 17.6}, {"name": "Ramos-Lewis Raw Materials", "country": "Sri Lanka", "reliability_pct": 94.4, "on_time_pct": 55.4, "avg_delay": -0.23, "spend": 1539696.0, "avg_unit_cost": 3.78, "risk_score": 5.6}, {"name": "Foster LLC Raw Materials", "country": "Dominica", "reliability_pct": 97.1, "on_time_pct": 62.7, "avg_delay": -0.55, "spend": 1501794.0, "avg_unit_cost": 3.97, "risk_score": 2.9}, {"name": "Smith Ltd Raw Materials", "country": "Tokelau", "reliability_pct": 82.8, "on_time_pct": 58.4, "avg_delay": -0.15, "spend": 1496637.0, "avg_unit_cost": 3.81, "risk_score": 17.2}, {"name": "Nelson LLC Raw Materials", "country": "Guam", "reliability_pct": 96.9, "on_time_pct": 60.9, "avg_delay": -0.36, "spend": 1495144.0, "avg_unit_cost": 4.23, "risk_score": 3.1}, {"name": "Bates, Anderson and Fletcher Raw Materials", "country": "French Polynesia", "reliability_pct": 96.1, "on_time_pct": 61.9, "avg_delay": -0.54, "spend": 1492675.0, "avg_unit_cost": 4.37, "risk_score": 3.9}, {"name": "Wilson, Jordan and Campbell Raw Materials", "country": "Greece", "reliability_pct": 75.4, "on_time_pct": 49.5, "avg_delay": 0.28, "spend": 1488363.0, "avg_unit_cost": 3.98, "risk_score": 24.6}, {"name": "Yu Inc Raw Materials", "country": "Paraguay", "reliability_pct": 75.9, "on_time_pct": 52.7, "avg_delay": -0.08, "spend": 1488145.0, "avg_unit_cost": 3.65, "risk_score": 24.1}, {"name": "Sanders LLC Raw Materials", "country": "Senegal", "reliability_pct": 83.0, "on_time_pct": 55.5, "avg_delay": -0.01, "spend": 1482837.0, "avg_unit_cost": 3.74, "risk_score": 17.0}, {"name": "Thornton, Perry and Olson Raw Materials", "country": "Ethiopia", "reliability_pct": 81.2, "on_time_pct": 51.1, "avg_delay": 0.21, "spend": 1481052.0, "avg_unit_cost": 3.91, "risk_score": 18.8}, {"name": "Ho, Little and Leon Raw Materials", "country": "Bahrain", "reliability_pct": 82.3, "on_time_pct": 54.3, "avg_delay": 0.19, "spend": 1479266.0, "avg_unit_cost": 3.88, "risk_score": 17.7}, {"name": "Vaughn, Burton and Garcia Raw Materials", "country": "Swaziland", "reliability_pct": 83.5, "on_time_pct": 61.7, "avg_delay": -0.12, "spend": 1478595.0, "avg_unit_cost": 4.04, "risk_score": 16.5}, {"name": "Cooper, Watts and Farrell Raw Materials", "country": "Romania", "reliability_pct": 82.5, "on_time_pct": 53.0, "avg_delay": 0.32, "spend": 1476815.0, "avg_unit_cost": 4.19, "risk_score": 17.5}, {"name": "Brown, Valdez and Lucas Raw Materials", "country": "Kenya", "reliability_pct": 96.2, "on_time_pct": 62.2, "avg_delay": -0.46, "spend": 1464776.0, "avg_unit_cost": 4.1, "risk_score": 3.8}, {"name": "Taylor, Chavez and Santiago Raw Materials", "country": "Dominica", "reliability_pct": 81.7, "on_time_pct": 51.2, "avg_delay": 0.45, "spend": 1462489.0, "avg_unit_cost": 3.84, "risk_score": 18.3}, {"name": "Vaughn Group Raw Materials", "country": "San Marino", "reliability_pct": 88.4, "on_time_pct": 59.1, "avg_delay": -0.09, "spend": 1456811.0, "avg_unit_cost": 4.22, "risk_score": 11.6}, {"name": "Long PLC Raw Materials", "country": "Morocco", "reliability_pct": 85.2, "on_time_pct": 54.4, "avg_delay": 0.06, "spend": 1450789.0, "avg_unit_cost": 3.73, "risk_score": 14.8}, {"name": "Chase Group Raw Materials", "country": "Belarus", "reliability_pct": 98.5, "on_time_pct": 64.0, "avg_delay": -0.56, "spend": 1449618.0, "avg_unit_cost": 3.95, "risk_score": 1.5}, {"name": "Steele-Roberts Raw Materials", "country": "Niue", "reliability_pct": 77.9, "on_time_pct": 56.1, "avg_delay": 0.25, "spend": 1449259.0, "avg_unit_cost": 4.03, "risk_score": 22.1}, {"name": "Wolf-Harris Raw Materials", "country": "French Guiana", "reliability_pct": 83.2, "on_time_pct": 50.8, "avg_delay": 0.27, "spend": 1446870.0, "avg_unit_cost": 3.99, "risk_score": 16.8}, {"name": "Williams-Berg Raw Materials", "country": "Dominica", "reliability_pct": 93.9, "on_time_pct": 58.4, "avg_delay": -0.49, "spend": 1438816.0, "avg_unit_cost": 4.23, "risk_score": 6.1}, {"name": "James LLC Raw Materials", "country": "Saudi Arabia", "reliability_pct": 88.6, "on_time_pct": 55.3, "avg_delay": -0.2, "spend": 1426998.0, "avg_unit_cost": 3.92, "risk_score": 11.4}, {"name": "Wilson, Hampton and Padilla Raw Materials", "country": "Rwanda", "reliability_pct": 82.1, "on_time_pct": 53.7, "avg_delay": 0.2, "spend": 1420603.0, "avg_unit_cost": 3.64, "risk_score": 17.9}, {"name": "Carson-Bentley Raw Materials", "country": "Tuvalu", "reliability_pct": 89.6, "on_time_pct": 60.2, "avg_delay": -0.22, "spend": 1418762.0, "avg_unit_cost": 3.99, "risk_score": 10.4}, {"name": "Owens, Koch and Jimenez Raw Materials", "country": "Tanzania", "reliability_pct": 88.6, "on_time_pct": 54.5, "avg_delay": -0.12, "spend": 1410258.0, "avg_unit_cost": 4.02, "risk_score": 11.4}, {"name": "Fletcher Inc Raw Materials", "country": "Greece", "reliability_pct": 90.9, "on_time_pct": 63.6, "avg_delay": -0.42, "spend": 1408217.0, "avg_unit_cost": 3.85, "risk_score": 9.1}, {"name": "Jones-Decker Raw Materials", "country": "Trinidad and Tobago", "reliability_pct": 82.6, "on_time_pct": 57.4, "avg_delay": 0.06, "spend": 1405776.0, "avg_unit_cost": 3.7, "risk_score": 17.4}, {"name": "Harrison, Gilbert and Bullock Raw Materials", "country": "Saint Barthelemy", "reliability_pct": 85.1, "on_time_pct": 60.2, "avg_delay": -0.14, "spend": 1404397.0, "avg_unit_cost": 4.08, "risk_score": 14.9}, {"name": "Harrington-Baker Raw Materials", "country": "Kenya", "reliability_pct": 91.5, "on_time_pct": 60.9, "avg_delay": -0.22, "spend": 1403341.0, "avg_unit_cost": 3.84, "risk_score": 8.5}, {"name": "Welch-Hogan Raw Materials", "country": "Zimbabwe", "reliability_pct": 79.8, "on_time_pct": 50.3, "avg_delay": 0.25, "spend": 1391719.0, "avg_unit_cost": 4.27, "risk_score": 20.2}, {"name": "Frye, Webb and Ballard Raw Materials", "country": "Iran", "reliability_pct": 80.8, "on_time_pct": 50.8, "avg_delay": 0.22, "spend": 1387592.0, "avg_unit_cost": 4.07, "risk_score": 19.2}, {"name": "Smith, Kramer and Cooper Raw Materials", "country": "Turks and Caicos Islands", "reliability_pct": 92.0, "on_time_pct": 63.0, "avg_delay": -0.36, "spend": 1386279.0, "avg_unit_cost": 3.97, "risk_score": 8.0}, {"name": "Williams, Roberts and Edwards Raw Materials", "country": "Antarctica (the territory South of 60 deg S)", "reliability_pct": 87.8, "on_time_pct": 62.1, "avg_delay": -0.34, "spend": 1382914.0, "avg_unit_cost": 3.49, "risk_score": 12.2}, {"name": "Hall, Baker and Moody Raw Materials", "country": "Uruguay", "reliability_pct": 87.9, "on_time_pct": 58.6, "avg_delay": -0.26, "spend": 1377494.0, "avg_unit_cost": 4.03, "risk_score": 12.1}, {"name": "Campbell LLC Raw Materials", "country": "Hungary", "reliability_pct": 75.2, "on_time_pct": 45.9, "avg_delay": 0.59, "spend": 1376931.0, "avg_unit_cost": 3.9, "risk_score": 24.8}, {"name": "Wood Ltd Raw Materials", "country": "Saudi Arabia", "reliability_pct": 93.9, "on_time_pct": 65.3, "avg_delay": -0.38, "spend": 1375864.0, "avg_unit_cost": 3.71, "risk_score": 6.1}, {"name": "Thomas and Sons Raw Materials", "country": "Latvia", "reliability_pct": 79.4, "on_time_pct": 50.0, "avg_delay": 0.23, "spend": 1370064.0, "avg_unit_cost": 3.93, "risk_score": 20.6}, {"name": "Rivera-Kennedy Raw Materials", "country": "Saint Vincent and the Grenadines", "reliability_pct": 96.0, "on_time_pct": 65.1, "avg_delay": -0.49, "spend": 1368049.0, "avg_unit_cost": 3.34, "risk_score": 4.0}, {"name": "Smith-Ferguson Raw Materials", "country": "El Salvador", "reliability_pct": 96.1, "on_time_pct": 63.5, "avg_delay": -0.53, "spend": 1357205.0, "avg_unit_cost": 3.76, "risk_score": 3.9}, {"name": "Diaz, Reyes and Bradley Raw Materials", "country": "United States Minor Outlying Islands", "reliability_pct": 80.3, "on_time_pct": 55.6, "avg_delay": 0.21, "spend": 1354695.0, "avg_unit_cost": 3.76, "risk_score": 19.7}, {"name": "Schneider-Johnson Raw Materials", "country": "Bolivia", "reliability_pct": 94.0, "on_time_pct": 57.9, "avg_delay": -0.31, "spend": 1351034.0, "avg_unit_cost": 4.27, "risk_score": 6.0}, {"name": "Smith-Bowen Raw Materials", "country": "Uzbekistan", "reliability_pct": 78.3, "on_time_pct": 51.4, "avg_delay": 0.14, "spend": 1348588.0, "avg_unit_cost": 3.46, "risk_score": 21.7}, {"name": "Grant-Diaz Raw Materials", "country": "Ghana", "reliability_pct": 96.7, "on_time_pct": 63.1, "avg_delay": -0.32, "spend": 1343589.0, "avg_unit_cost": 3.67, "risk_score": 3.3}, {"name": "Brandt-Hickman Raw Materials", "country": "Barbados", "reliability_pct": 93.7, "on_time_pct": 67.4, "avg_delay": -0.28, "spend": 1340883.0, "avg_unit_cost": 3.84, "risk_score": 6.3}, {"name": "Welch, Perez and Whitehead Raw Materials", "country": "Lao People's Democratic Republic", "reliability_pct": 80.0, "on_time_pct": 52.6, "avg_delay": 0.11, "spend": 1331134.0, "avg_unit_cost": 3.78, "risk_score": 20.0}, {"name": "Davis, Davidson and Vargas Raw Materials", "country": "French Guiana", "reliability_pct": 75.0, "on_time_pct": 41.7, "avg_delay": 0.66, "spend": 1327882.0, "avg_unit_cost": 3.63, "risk_score": 25.0}, {"name": "Johnston-Berry Raw Materials", "country": "Malta", "reliability_pct": 90.0, "on_time_pct": 53.4, "avg_delay": -0.14, "spend": 1322525.0, "avg_unit_cost": 3.99, "risk_score": 10.0}, {"name": "Garcia, Pearson and Fernandez Raw Materials", "country": "France", "reliability_pct": 94.0, "on_time_pct": 64.2, "avg_delay": -0.49, "spend": 1316558.0, "avg_unit_cost": 3.69, "risk_score": 6.0}, {"name": "Bartlett, Brown and Martinez Raw Materials", "country": "Nicaragua", "reliability_pct": 78.1, "on_time_pct": 50.8, "avg_delay": 0.25, "spend": 1313975.0, "avg_unit_cost": 3.95, "risk_score": 21.9}, {"name": "Moore-Bass Raw Materials", "country": "Cote d'Ivoire", "reliability_pct": 84.5, "on_time_pct": 53.4, "avg_delay": 0.07, "spend": 1307619.0, "avg_unit_cost": 3.81, "risk_score": 15.5}, {"name": "Mitchell, Goodman and Cole Raw Materials", "country": "Tunisia", "reliability_pct": 77.8, "on_time_pct": 51.0, "avg_delay": 0.3, "spend": 1297620.0, "avg_unit_cost": 3.79, "risk_score": 22.2}, {"name": "Garcia, Farmer and Garrett Raw Materials", "country": "Barbados", "reliability_pct": 97.9, "on_time_pct": 60.8, "avg_delay": -0.48, "spend": 1292451.0, "avg_unit_cost": 3.92, "risk_score": 2.1}, {"name": "Carter Inc Raw Materials", "country": "El Salvador", "reliability_pct": 76.6, "on_time_pct": 47.5, "avg_delay": 0.22, "spend": 1291826.0, "avg_unit_cost": 3.88, "risk_score": 23.4}, {"name": "Griffith PLC Raw Materials", "country": "Romania", "reliability_pct": 88.5, "on_time_pct": 62.9, "avg_delay": -0.28, "spend": 1289168.0, "avg_unit_cost": 3.83, "risk_score": 11.5}, {"name": "Scott-Smith Raw Materials", "country": "Botswana", "reliability_pct": 97.7, "on_time_pct": 61.6, "avg_delay": -0.57, "spend": 1286080.0, "avg_unit_cost": 3.57, "risk_score": 2.3}, {"name": "Hernandez Inc Raw Materials", "country": "Slovakia (Slovak Republic)", "reliability_pct": 79.2, "on_time_pct": 51.7, "avg_delay": 0.45, "spend": 1280767.0, "avg_unit_cost": 3.8, "risk_score": 20.8}, {"name": "Stewart LLC Raw Materials", "country": "Puerto Rico", "reliability_pct": 86.9, "on_time_pct": 57.2, "avg_delay": 0.08, "spend": 1279560.0, "avg_unit_cost": 3.9, "risk_score": 13.1}, {"name": "Cole LLC Raw Materials", "country": "Uzbekistan", "reliability_pct": 78.9, "on_time_pct": 53.2, "avg_delay": 0.32, "spend": 1278731.0, "avg_unit_cost": 3.8, "risk_score": 21.1}, {"name": "Hines and Sons Raw Materials", "country": "Greenland", "reliability_pct": 82.1, "on_time_pct": 51.8, "avg_delay": 0.22, "spend": 1278554.0, "avg_unit_cost": 3.8, "risk_score": 17.9}, {"name": "Rodriguez, Figueroa and Sanchez Raw Materials", "country": "Italy", "reliability_pct": 87.8, "on_time_pct": 54.5, "avg_delay": 0.01, "spend": 1275711.0, "avg_unit_cost": 3.91, "risk_score": 12.2}, {"name": "Benson Inc Raw Materials", "country": "Equatorial Guinea", "reliability_pct": 86.3, "on_time_pct": 57.8, "avg_delay": -0.22, "spend": 1274080.0, "avg_unit_cost": 3.6, "risk_score": 13.7}, {"name": "Richardson-Salinas Raw Materials", "country": "Guernsey", "reliability_pct": 79.3, "on_time_pct": 57.7, "avg_delay": 0.16, "spend": 1273910.0, "avg_unit_cost": 3.62, "risk_score": 20.7}, {"name": "Coffey-Phillips Raw Materials", "country": "Myanmar", "reliability_pct": 99.1, "on_time_pct": 66.7, "avg_delay": -0.66, "spend": 1271912.0, "avg_unit_cost": 3.83, "risk_score": 0.9}, {"name": "Lewis-Clayton Raw Materials", "country": "Bolivia", "reliability_pct": 77.8, "on_time_pct": 50.0, "avg_delay": 0.18, "spend": 1268675.0, "avg_unit_cost": 3.64, "risk_score": 22.2}, {"name": "Jordan LLC Raw Materials", "country": "Holy See (Vatican City State)", "reliability_pct": 91.4, "on_time_pct": 62.2, "avg_delay": -0.34, "spend": 1268363.0, "avg_unit_cost": 4.17, "risk_score": 8.6}, {"name": "Sellers, George and Burns Raw Materials", "country": "New Caledonia", "reliability_pct": 84.5, "on_time_pct": 57.6, "avg_delay": -0.09, "spend": 1262544.0, "avg_unit_cost": 4.23, "risk_score": 15.5}, {"name": "Reid-Diaz Raw Materials", "country": "Seychelles", "reliability_pct": 85.1, "on_time_pct": 55.6, "avg_delay": -0.2, "spend": 1260450.0, "avg_unit_cost": 3.72, "risk_score": 14.9}, {"name": "Gonzales-Harrison Raw Materials", "country": "Morocco", "reliability_pct": 92.9, "on_time_pct": 53.6, "avg_delay": -0.19, "spend": 1259046.0, "avg_unit_cost": 3.82, "risk_score": 7.1}, {"name": "Saunders, Becker and Taylor Raw Materials", "country": "United States Minor Outlying Islands", "reliability_pct": 96.8, "on_time_pct": 65.6, "avg_delay": -0.57, "spend": 1254489.0, "avg_unit_cost": 3.43, "risk_score": 3.2}, {"name": "Robinson-Brock Raw Materials", "country": "Kiribati", "reliability_pct": 92.5, "on_time_pct": 56.3, "avg_delay": -0.14, "spend": 1253614.0, "avg_unit_cost": 3.96, "risk_score": 7.5}, {"name": "Edwards, Baker and Anderson Raw Materials", "country": "Heard Island and McDonald Islands", "reliability_pct": 99.4, "on_time_pct": 67.4, "avg_delay": -0.64, "spend": 1252407.0, "avg_unit_cost": 4.02, "risk_score": 0.6}, {"name": "Brewer-Henry Raw Materials", "country": "Faroe Islands", "reliability_pct": 75.9, "on_time_pct": 55.9, "avg_delay": 0.26, "spend": 1252114.0, "avg_unit_cost": 3.98, "risk_score": 24.1}, {"name": "Huang, Cole and Pacheco Raw Materials", "country": "Mali", "reliability_pct": 86.4, "on_time_pct": 55.1, "avg_delay": -0.09, "spend": 1249307.0, "avg_unit_cost": 3.67, "risk_score": 13.6}, {"name": "Sanders-Love Raw Materials", "country": "Jersey", "reliability_pct": 99.3, "on_time_pct": 63.9, "avg_delay": -0.62, "spend": 1248349.0, "avg_unit_cost": 3.85, "risk_score": 0.7}, {"name": "Terry-Spencer Raw Materials", "country": "Lao People's Democratic Republic", "reliability_pct": 92.3, "on_time_pct": 55.7, "avg_delay": -0.39, "spend": 1248066.0, "avg_unit_cost": 4.02, "risk_score": 7.7}, {"name": "Hodges PLC Raw Materials", "country": "Luxembourg", "reliability_pct": 84.3, "on_time_pct": 63.2, "avg_delay": -0.32, "spend": 1246107.0, "avg_unit_cost": 3.77, "risk_score": 15.7}, {"name": "Manning Group Raw Materials", "country": "Puerto Rico", "reliability_pct": 82.1, "on_time_pct": 50.0, "avg_delay": 0.16, "spend": 1245406.0, "avg_unit_cost": 3.64, "risk_score": 17.9}, {"name": "Wilson LLC Raw Materials", "country": "Equatorial Guinea", "reliability_pct": 86.1, "on_time_pct": 58.7, "avg_delay": -0.1, "spend": 1233967.0, "avg_unit_cost": 3.54, "risk_score": 13.9}, {"name": "Wilson-Jones Raw Materials", "country": "New Zealand", "reliability_pct": 90.0, "on_time_pct": 62.2, "avg_delay": -0.36, "spend": 1232200.0, "avg_unit_cost": 4.15, "risk_score": 10.0}, {"name": "King-Martinez Raw Materials", "country": "Christmas Island", "reliability_pct": 76.7, "on_time_pct": 51.4, "avg_delay": 0.34, "spend": 1228862.0, "avg_unit_cost": 3.87, "risk_score": 23.3}, {"name": "Hoffman-Rodriguez Raw Materials", "country": "Papua New Guinea", "reliability_pct": 97.5, "on_time_pct": 66.8, "avg_delay": -0.53, "spend": 1220960.0, "avg_unit_cost": 3.83, "risk_score": 2.5}, {"name": "Hudson-Barnett Raw Materials", "country": "Portugal", "reliability_pct": 91.5, "on_time_pct": 65.4, "avg_delay": -0.48, "spend": 1209973.0, "avg_unit_cost": 3.91, "risk_score": 8.5}, {"name": "Wilson, Pena and Rich Raw Materials", "country": "Poland", "reliability_pct": 92.8, "on_time_pct": 67.2, "avg_delay": -0.3, "spend": 1194705.0, "avg_unit_cost": 3.76, "risk_score": 7.2}, {"name": "Spencer-Garcia Raw Materials", "country": "Israel", "reliability_pct": 89.1, "on_time_pct": 63.7, "avg_delay": -0.33, "spend": 1170646.0, "avg_unit_cost": 3.79, "risk_score": 10.9}, {"name": "Moore, Watson and Campbell Raw Materials", "country": "Palau", "reliability_pct": 91.8, "on_time_pct": 60.2, "avg_delay": -0.45, "spend": 1161398.0, "avg_unit_cost": 4.05, "risk_score": 8.2}, {"name": "Davis-Williams Raw Materials", "country": "Cayman Islands", "reliability_pct": 80.7, "on_time_pct": 51.6, "avg_delay": -0.05, "spend": 1158739.0, "avg_unit_cost": 3.61, "risk_score": 19.3}, {"name": "Clark, Robinson and Kane Raw Materials", "country": "Namibia", "reliability_pct": 94.1, "on_time_pct": 60.2, "avg_delay": -0.35, "spend": 1124152.0, "avg_unit_cost": 3.76, "risk_score": 5.9}, {"name": "Reyes Inc Raw Materials", "country": "Greenland", "reliability_pct": 92.0, "on_time_pct": 63.6, "avg_delay": -0.29, "spend": 1119634.0, "avg_unit_cost": 3.66, "risk_score": 8.0}, {"name": "Stone PLC Raw Materials", "country": "Romania", "reliability_pct": 75.2, "on_time_pct": 53.4, "avg_delay": 0.47, "spend": 1112160.0, "avg_unit_cost": 3.66, "risk_score": 24.8}, {"name": "Mccarthy Inc Raw Materials", "country": "Mauritania", "reliability_pct": 93.8, "on_time_pct": 68.6, "avg_delay": -0.5, "spend": 1076347.0, "avg_unit_cost": 3.72, "risk_score": 6.2}, {"name": "Romero PLC Raw Materials", "country": "Kenya", "reliability_pct": 91.3, "on_time_pct": 60.6, "avg_delay": -0.12, "spend": 1061330.0, "avg_unit_cost": 3.79, "risk_score": 8.7}, {"name": "Navarro, Marsh and Hurst Raw Materials", "country": "Hong Kong", "reliability_pct": 75.1, "on_time_pct": 56.1, "avg_delay": 0.05, "spend": 1028721.0, "avg_unit_cost": 3.42, "risk_score": 24.9}]}, "benchmark": {"note": "Industry-average and best-in-class figures are commonly cited supply-chain benchmark ranges (e.g. typical values referenced in APQC / Gartner supply chain surveys), shown for illustrative comparison only \u2014 not a live competitor feed.", "metrics": [{"name": "OTIF %", "you": 63.2, "industry_avg": 92, "best_in_class": 98}, {"name": "Inventory Turnover", "you": 0.93, "industry_avg": 8.0, "best_in_class": 12.0}, {"name": "Supplier Reliability %", "you": 87.0, "industry_avg": 90, "best_in_class": 97}, {"name": "Transportation On-Time %", "you": 87.7, "industry_avg": 91, "best_in_class": 96}, {"name": "Warehouse Utilization %", "you": 1.4, "industry_avg": 75, "best_in_class": 85}]}, "map": {"factories": [{"name": "FMCG Plant - Atlanta", "lat": 33.749, "lon": -84.388, "city": "Atlanta", "country": "US"}, {"name": "FMCG Plant - Chicago", "lat": 41.8781, "lon": -87.6298, "city": "Chicago", "country": "US"}, {"name": "FMCG Plant - Dallas", "lat": 32.7767, "lon": -96.797, "city": "Dallas", "country": "US"}, {"name": "FMCG Plant - Rotterdam", "lat": 51.9244, "lon": 4.4777, "city": "Rotterdam", "country": "Netherlands"}, {"name": "FMCG Plant - Frankfurt", "lat": 50.1109, "lon": 8.6821, "city": "Frankfurt", "country": "Germany"}, {"name": "FMCG Plant - Lodz", "lat": 51.7592, "lon": 19.456, "city": "Lodz", "country": "Poland"}, {"name": "FMCG Plant - Singapore", "lat": 1.3521, "lon": 103.8198, "city": "Singapore", "country": "Singapore"}, {"name": "FMCG Plant - Shanghai", "lat": 31.2304, "lon": 121.4737, "city": "Shanghai", "country": "China"}, {"name": "FMCG Plant - Tokyo", "lat": 35.6762, "lon": 139.6503, "city": "Tokyo", "country": "Japan"}, {"name": "FMCG Plant - Sao Paulo", "lat": -23.5505, "lon": -46.6333, "city": "Sao Paulo", "country": "Brazil"}], "warehouses": [{"name": "Global Hub - South Davidchester RDC", "lat": 25.949695, "lon": 116.840644, "city": "North Rodneyland", "country": "Mauritius"}, {"name": "Global Hub - North Valeriefort RDC", "lat": 46.675082, "lon": 12.376279, "city": "Kanefurt", "country": "Honduras"}, {"name": "Global Hub - Lake Tamaraside RDC", "lat": 9.855067, "lon": 125.172002, "city": "Port Adam", "country": "Angola"}, {"name": "Global Hub - Stevenside RDC", "lat": 34.672404, "lon": 132.355831, "city": "East Jamieville", "country": "Nepal"}, {"name": "Global Hub - South Carlaton RDC", "lat": 32.282784, "lon": -116.541198, "city": "East Williamport", "country": "Djibouti"}, {"name": "Global Hub - Barbaramouth RDC", "lat": 10.553046, "lon": 134.314335, "city": "Lake Erika", "country": "Moldova"}, {"name": "Global Hub - Williamsstad RDC", "lat": 46.382367, "lon": -86.746474, "city": "Port Steven", "country": "Azerbaijan"}, {"name": "Global Hub - Faulknerside RDC", "lat": 34.702547, "lon": -88.465131, "city": "Christopherborough", "country": "Austria"}, {"name": "Global Hub - Nicholaston RDC", "lat": 36.171264, "lon": -116.201934, "city": "East Suzanne", "country": "British Indian Ocean Territory (Chagos Archipelago)"}, {"name": "Global Hub - Rochaborough RDC", "lat": 45.077056, "lon": -86.125742, "city": "Robinstad", "country": "Germany"}, {"name": "Global Hub - Williamsbury RDC", "lat": 15.96629, "lon": 125.502987, "city": "South Ashley", "country": "Ecuador"}, {"name": "Global Hub - Piercemouth RDC", "lat": 45.543258, "lon": 1.609887, "city": "Port Melanieton", "country": "Serbia"}, {"name": "Global Hub - South Derrickbury RDC", "lat": 48.987448, "lon": 2.534178, "city": "Hopkinstown", "country": "Albania"}, {"name": "Global Hub - Smithhaven RDC", "lat": 8.944485, "lon": 127.340398, "city": "East Christine", "country": "El Salvador"}, {"name": "Global Hub - Josephfurt RDC", "lat": 30.589443, "lon": 100.474522, "city": "Lake Victoriaton", "country": "Bermuda"}, {"name": "Global Hub - Grayside RDC", "lat": 11.733413, "lon": 121.210137, "city": "Port Heather", "country": "Montenegro"}, {"name": "Global Hub - Nelsonland RDC", "lat": 22.672421, "lon": 138.247346, "city": "New John", "country": "Syrian Arab Republic"}, {"name": "Global Hub - Rhodesside RDC", "lat": 48.349674, "lon": 1.677195, "city": "Novakmouth", "country": "Antarctica (the territory South of 60 deg S)"}, {"name": "Global Hub - Kristenmouth RDC", "lat": 49.611086, "lon": 11.882278, "city": "Ericberg", "country": "Saint Vincent and the Grenadines"}, {"name": "Global Hub - Stewartville RDC", "lat": 39.359142, "lon": -89.502683, "city": "Hawkinshaven", "country": "Ireland"}, {"name": "Global Hub - North Christopherside RDC", "lat": 42.110433, "lon": -82.573973, "city": "Lake Rachelbury", "country": "Montserrat"}, {"name": "Global Hub - Lake Oscar RDC", "lat": 42.338992, "lon": -104.181761, "city": "Evansland", "country": "Guyana"}, {"name": "Global Hub - Sherylfort RDC", "lat": 30.426609, "lon": -115.862642, "city": "Brockmouth", "country": "Kazakhstan"}, {"name": "Global Hub - Ryanberg RDC", "lat": 47.108801, "lon": -91.28627, "city": "Nicholasfurt", "country": "Haiti"}, {"name": "Global Hub - New Jamesside RDC", "lat": 5.416847, "lon": 126.255785, "city": "Port Melaniechester", "country": "Peru"}, {"name": "Global Hub - Taylorport RDC", "lat": 46.128029, "lon": -88.695586, "city": "Fergusonchester", "country": "Mayotte"}, {"name": "Global Hub - Port Tanyaside RDC", "lat": 41.498049, "lon": -78.478707, "city": "Rodriguezville", "country": "Eritrea"}, {"name": "Global Hub - New Julie RDC", "lat": 27.175937, "lon": 112.936165, "city": "Garciachester", "country": "Uruguay"}, {"name": "Global Hub - North Marieberg RDC", "lat": 36.890382, "lon": -105.030537, "city": "Bradleyville", "country": "Angola"}, {"name": "Global Hub - Deborahburgh RDC", "lat": 46.779295, "lon": -3.265038, "city": "Port Richard", "country": "Colombia"}], "flows": [{"from": "factory", "to": "warehouse", "volume": 24042, "on_time_pct": 93.0, "status": "green"}, {"from": "supplier", "to": "factory", "volume": 20000, "on_time_pct": 80.2, "status": "yellow"}, {"from": "warehouse", "to": "customer", "volume": 50000, "on_time_pct": 87.4, "status": "yellow"}, {"from": "warehouse", "to": "warehouse", "volume": 5958, "on_time_pct": 93.5, "status": "green"}]}, "scenario_baseline": {"revenue": 78407365.0, "sales_on_time": 63.2, "po_on_time": 57.6, "shipment_on_time": 87.7, "inventory_value": 50986051.0, "avg_delay": -0.11, "avg_reliability": 87.0}, "all_suppliers": [{"name": "Miller-Carter Raw Materials", "country": "Fiji", "reliability_pct": 96.5, "on_time_pct": 67.5, "avg_delay": -0.51, "spend": 1700962.0, "avg_unit_cost": 4.26, "risk_score": 3.5}, {"name": "Lewis-Murphy Raw Materials", "country": "Nigeria", "reliability_pct": 85.0, "on_time_pct": 53.4, "avg_delay": -0.14, "spend": 1662812.0, "avg_unit_cost": 4.25, "risk_score": 15.0}, {"name": "Horton-Cross Raw Materials", "country": "Cayman Islands", "reliability_pct": 93.2, "on_time_pct": 58.8, "avg_delay": -0.38, "spend": 1637495.0, "avg_unit_cost": 4.15, "risk_score": 6.8}, {"name": "Allen Group Raw Materials", "country": "Belarus", "reliability_pct": 90.4, "on_time_pct": 55.9, "avg_delay": -0.19, "spend": 1612825.0, "avg_unit_cost": 4.55, "risk_score": 9.6}, {"name": "Perez Inc Raw Materials", "country": "Malawi", "reliability_pct": 79.5, "on_time_pct": 57.8, "avg_delay": 0.1, "spend": 1592906.0, "avg_unit_cost": 4.19, "risk_score": 20.5}, {"name": "Smith-Baker Raw Materials", "country": "Gabon", "reliability_pct": 87.2, "on_time_pct": 62.9, "avg_delay": -0.18, "spend": 1583793.0, "avg_unit_cost": 3.79, "risk_score": 12.8}, {"name": "Gomez PLC Raw Materials", "country": "Reunion", "reliability_pct": 77.2, "on_time_pct": 54.1, "avg_delay": 0.02, "spend": 1582749.0, "avg_unit_cost": 4.04, "risk_score": 22.8}, {"name": "Garcia-Yu Raw Materials", "country": "Sao Tome and Principe", "reliability_pct": 83.1, "on_time_pct": 54.1, "avg_delay": 0.08, "spend": 1564402.0, "avg_unit_cost": 4.07, "risk_score": 16.9}, {"name": "Garcia-Jennings Raw Materials", "country": "Bangladesh", "reliability_pct": 82.4, "on_time_pct": 56.7, "avg_delay": 0.0, "spend": 1553167.0, "avg_unit_cost": 3.87, "risk_score": 17.6}, {"name": "Ramos-Lewis Raw Materials", "country": "Sri Lanka", "reliability_pct": 94.4, "on_time_pct": 55.4, "avg_delay": -0.23, "spend": 1539696.0, "avg_unit_cost": 3.78, "risk_score": 5.6}, {"name": "Foster LLC Raw Materials", "country": "Dominica", "reliability_pct": 97.1, "on_time_pct": 62.7, "avg_delay": -0.55, "spend": 1501794.0, "avg_unit_cost": 3.97, "risk_score": 2.9}, {"name": "Smith Ltd Raw Materials", "country": "Tokelau", "reliability_pct": 82.8, "on_time_pct": 58.4, "avg_delay": -0.15, "spend": 1496637.0, "avg_unit_cost": 3.81, "risk_score": 17.2}, {"name": "Nelson LLC Raw Materials", "country": "Guam", "reliability_pct": 96.9, "on_time_pct": 60.9, "avg_delay": -0.36, "spend": 1495144.0, "avg_unit_cost": 4.23, "risk_score": 3.1}, {"name": "Bates, Anderson and Fletcher Raw Materials", "country": "French Polynesia", "reliability_pct": 96.1, "on_time_pct": 61.9, "avg_delay": -0.54, "spend": 1492675.0, "avg_unit_cost": 4.37, "risk_score": 3.9}, {"name": "Wilson, Jordan and Campbell Raw Materials", "country": "Greece", "reliability_pct": 75.4, "on_time_pct": 49.5, "avg_delay": 0.28, "spend": 1488363.0, "avg_unit_cost": 3.98, "risk_score": 24.6}, {"name": "Yu Inc Raw Materials", "country": "Paraguay", "reliability_pct": 75.9, "on_time_pct": 52.7, "avg_delay": -0.08, "spend": 1488145.0, "avg_unit_cost": 3.65, "risk_score": 24.1}, {"name": "Sanders LLC Raw Materials", "country": "Senegal", "reliability_pct": 83.0, "on_time_pct": 55.5, "avg_delay": -0.01, "spend": 1482837.0, "avg_unit_cost": 3.74, "risk_score": 17.0}, {"name": "Thornton, Perry and Olson Raw Materials", "country": "Ethiopia", "reliability_pct": 81.2, "on_time_pct": 51.1, "avg_delay": 0.21, "spend": 1481052.0, "avg_unit_cost": 3.91, "risk_score": 18.8}, {"name": "Ho, Little and Leon Raw Materials", "country": "Bahrain", "reliability_pct": 82.3, "on_time_pct": 54.3, "avg_delay": 0.19, "spend": 1479266.0, "avg_unit_cost": 3.88, "risk_score": 17.7}, {"name": "Vaughn, Burton and Garcia Raw Materials", "country": "Swaziland", "reliability_pct": 83.5, "on_time_pct": 61.7, "avg_delay": -0.12, "spend": 1478595.0, "avg_unit_cost": 4.04, "risk_score": 16.5}, {"name": "Cooper, Watts and Farrell Raw Materials", "country": "Romania", "reliability_pct": 82.5, "on_time_pct": 53.0, "avg_delay": 0.32, "spend": 1476815.0, "avg_unit_cost": 4.19, "risk_score": 17.5}, {"name": "Brown, Valdez and Lucas Raw Materials", "country": "Kenya", "reliability_pct": 96.2, "on_time_pct": 62.2, "avg_delay": -0.46, "spend": 1464776.0, "avg_unit_cost": 4.1, "risk_score": 3.8}, {"name": "Taylor, Chavez and Santiago Raw Materials", "country": "Dominica", "reliability_pct": 81.7, "on_time_pct": 51.2, "avg_delay": 0.45, "spend": 1462489.0, "avg_unit_cost": 3.84, "risk_score": 18.3}, {"name": "Vaughn Group Raw Materials", "country": "San Marino", "reliability_pct": 88.4, "on_time_pct": 59.1, "avg_delay": -0.09, "spend": 1456811.0, "avg_unit_cost": 4.22, "risk_score": 11.6}, {"name": "Long PLC Raw Materials", "country": "Morocco", "reliability_pct": 85.2, "on_time_pct": 54.4, "avg_delay": 0.06, "spend": 1450789.0, "avg_unit_cost": 3.73, "risk_score": 14.8}, {"name": "Chase Group Raw Materials", "country": "Belarus", "reliability_pct": 98.5, "on_time_pct": 64.0, "avg_delay": -0.56, "spend": 1449618.0, "avg_unit_cost": 3.95, "risk_score": 1.5}, {"name": "Steele-Roberts Raw Materials", "country": "Niue", "reliability_pct": 77.9, "on_time_pct": 56.1, "avg_delay": 0.25, "spend": 1449259.0, "avg_unit_cost": 4.03, "risk_score": 22.1}, {"name": "Wolf-Harris Raw Materials", "country": "French Guiana", "reliability_pct": 83.2, "on_time_pct": 50.8, "avg_delay": 0.27, "spend": 1446870.0, "avg_unit_cost": 3.99, "risk_score": 16.8}, {"name": "Williams-Berg Raw Materials", "country": "Dominica", "reliability_pct": 93.9, "on_time_pct": 58.4, "avg_delay": -0.49, "spend": 1438816.0, "avg_unit_cost": 4.23, "risk_score": 6.1}, {"name": "James LLC Raw Materials", "country": "Saudi Arabia", "reliability_pct": 88.6, "on_time_pct": 55.3, "avg_delay": -0.2, "spend": 1426998.0, "avg_unit_cost": 3.92, "risk_score": 11.4}, {"name": "Wilson, Hampton and Padilla Raw Materials", "country": "Rwanda", "reliability_pct": 82.1, "on_time_pct": 53.7, "avg_delay": 0.2, "spend": 1420603.0, "avg_unit_cost": 3.64, "risk_score": 17.9}, {"name": "Carson-Bentley Raw Materials", "country": "Tuvalu", "reliability_pct": 89.6, "on_time_pct": 60.2, "avg_delay": -0.22, "spend": 1418762.0, "avg_unit_cost": 3.99, "risk_score": 10.4}, {"name": "Owens, Koch and Jimenez Raw Materials", "country": "Tanzania", "reliability_pct": 88.6, "on_time_pct": 54.5, "avg_delay": -0.12, "spend": 1410258.0, "avg_unit_cost": 4.02, "risk_score": 11.4}, {"name": "Fletcher Inc Raw Materials", "country": "Greece", "reliability_pct": 90.9, "on_time_pct": 63.6, "avg_delay": -0.42, "spend": 1408217.0, "avg_unit_cost": 3.85, "risk_score": 9.1}, {"name": "Jones-Decker Raw Materials", "country": "Trinidad and Tobago", "reliability_pct": 82.6, "on_time_pct": 57.4, "avg_delay": 0.06, "spend": 1405776.0, "avg_unit_cost": 3.7, "risk_score": 17.4}, {"name": "Harrison, Gilbert and Bullock Raw Materials", "country": "Saint Barthelemy", "reliability_pct": 85.1, "on_time_pct": 60.2, "avg_delay": -0.14, "spend": 1404397.0, "avg_unit_cost": 4.08, "risk_score": 14.9}, {"name": "Harrington-Baker Raw Materials", "country": "Kenya", "reliability_pct": 91.5, "on_time_pct": 60.9, "avg_delay": -0.22, "spend": 1403341.0, "avg_unit_cost": 3.84, "risk_score": 8.5}, {"name": "Welch-Hogan Raw Materials", "country": "Zimbabwe", "reliability_pct": 79.8, "on_time_pct": 50.3, "avg_delay": 0.25, "spend": 1391719.0, "avg_unit_cost": 4.27, "risk_score": 20.2}, {"name": "Frye, Webb and Ballard Raw Materials", "country": "Iran", "reliability_pct": 80.8, "on_time_pct": 50.8, "avg_delay": 0.22, "spend": 1387592.0, "avg_unit_cost": 4.07, "risk_score": 19.2}, {"name": "Smith, Kramer and Cooper Raw Materials", "country": "Turks and Caicos Islands", "reliability_pct": 92.0, "on_time_pct": 63.0, "avg_delay": -0.36, "spend": 1386279.0, "avg_unit_cost": 3.97, "risk_score": 8.0}, {"name": "Williams, Roberts and Edwards Raw Materials", "country": "Antarctica (the territory South of 60 deg S)", "reliability_pct": 87.8, "on_time_pct": 62.1, "avg_delay": -0.34, "spend": 1382914.0, "avg_unit_cost": 3.49, "risk_score": 12.2}, {"name": "Hall, Baker and Moody Raw Materials", "country": "Uruguay", "reliability_pct": 87.9, "on_time_pct": 58.6, "avg_delay": -0.26, "spend": 1377494.0, "avg_unit_cost": 4.03, "risk_score": 12.1}, {"name": "Campbell LLC Raw Materials", "country": "Hungary", "reliability_pct": 75.2, "on_time_pct": 45.9, "avg_delay": 0.59, "spend": 1376931.0, "avg_unit_cost": 3.9, "risk_score": 24.8}, {"name": "Wood Ltd Raw Materials", "country": "Saudi Arabia", "reliability_pct": 93.9, "on_time_pct": 65.3, "avg_delay": -0.38, "spend": 1375864.0, "avg_unit_cost": 3.71, "risk_score": 6.1}, {"name": "Thomas and Sons Raw Materials", "country": "Latvia", "reliability_pct": 79.4, "on_time_pct": 50.0, "avg_delay": 0.23, "spend": 1370064.0, "avg_unit_cost": 3.93, "risk_score": 20.6}, {"name": "Rivera-Kennedy Raw Materials", "country": "Saint Vincent and the Grenadines", "reliability_pct": 96.0, "on_time_pct": 65.1, "avg_delay": -0.49, "spend": 1368049.0, "avg_unit_cost": 3.34, "risk_score": 4.0}, {"name": "Smith-Ferguson Raw Materials", "country": "El Salvador", "reliability_pct": 96.1, "on_time_pct": 63.5, "avg_delay": -0.53, "spend": 1357205.0, "avg_unit_cost": 3.76, "risk_score": 3.9}, {"name": "Diaz, Reyes and Bradley Raw Materials", "country": "United States Minor Outlying Islands", "reliability_pct": 80.3, "on_time_pct": 55.6, "avg_delay": 0.21, "spend": 1354695.0, "avg_unit_cost": 3.76, "risk_score": 19.7}, {"name": "Schneider-Johnson Raw Materials", "country": "Bolivia", "reliability_pct": 94.0, "on_time_pct": 57.9, "avg_delay": -0.31, "spend": 1351034.0, "avg_unit_cost": 4.27, "risk_score": 6.0}, {"name": "Smith-Bowen Raw Materials", "country": "Uzbekistan", "reliability_pct": 78.3, "on_time_pct": 51.4, "avg_delay": 0.14, "spend": 1348588.0, "avg_unit_cost": 3.46, "risk_score": 21.7}, {"name": "Grant-Diaz Raw Materials", "country": "Ghana", "reliability_pct": 96.7, "on_time_pct": 63.1, "avg_delay": -0.32, "spend": 1343589.0, "avg_unit_cost": 3.67, "risk_score": 3.3}, {"name": "Brandt-Hickman Raw Materials", "country": "Barbados", "reliability_pct": 93.7, "on_time_pct": 67.4, "avg_delay": -0.28, "spend": 1340883.0, "avg_unit_cost": 3.84, "risk_score": 6.3}, {"name": "Welch, Perez and Whitehead Raw Materials", "country": "Lao People's Democratic Republic", "reliability_pct": 80.0, "on_time_pct": 52.6, "avg_delay": 0.11, "spend": 1331134.0, "avg_unit_cost": 3.78, "risk_score": 20.0}, {"name": "Davis, Davidson and Vargas Raw Materials", "country": "French Guiana", "reliability_pct": 75.0, "on_time_pct": 41.7, "avg_delay": 0.66, "spend": 1327882.0, "avg_unit_cost": 3.63, "risk_score": 25.0}, {"name": "Johnston-Berry Raw Materials", "country": "Malta", "reliability_pct": 90.0, "on_time_pct": 53.4, "avg_delay": -0.14, "spend": 1322525.0, "avg_unit_cost": 3.99, "risk_score": 10.0}, {"name": "Garcia, Pearson and Fernandez Raw Materials", "country": "France", "reliability_pct": 94.0, "on_time_pct": 64.2, "avg_delay": -0.49, "spend": 1316558.0, "avg_unit_cost": 3.69, "risk_score": 6.0}, {"name": "Bartlett, Brown and Martinez Raw Materials", "country": "Nicaragua", "reliability_pct": 78.1, "on_time_pct": 50.8, "avg_delay": 0.25, "spend": 1313975.0, "avg_unit_cost": 3.95, "risk_score": 21.9}, {"name": "Moore-Bass Raw Materials", "country": "Cote d'Ivoire", "reliability_pct": 84.5, "on_time_pct": 53.4, "avg_delay": 0.07, "spend": 1307619.0, "avg_unit_cost": 3.81, "risk_score": 15.5}, {"name": "Mitchell, Goodman and Cole Raw Materials", "country": "Tunisia", "reliability_pct": 77.8, "on_time_pct": 51.0, "avg_delay": 0.3, "spend": 1297620.0, "avg_unit_cost": 3.79, "risk_score": 22.2}, {"name": "Garcia, Farmer and Garrett Raw Materials", "country": "Barbados", "reliability_pct": 97.9, "on_time_pct": 60.8, "avg_delay": -0.48, "spend": 1292451.0, "avg_unit_cost": 3.92, "risk_score": 2.1}, {"name": "Carter Inc Raw Materials", "country": "El Salvador", "reliability_pct": 76.6, "on_time_pct": 47.5, "avg_delay": 0.22, "spend": 1291826.0, "avg_unit_cost": 3.88, "risk_score": 23.4}, {"name": "Griffith PLC Raw Materials", "country": "Romania", "reliability_pct": 88.5, "on_time_pct": 62.9, "avg_delay": -0.28, "spend": 1289168.0, "avg_unit_cost": 3.83, "risk_score": 11.5}, {"name": "Scott-Smith Raw Materials", "country": "Botswana", "reliability_pct": 97.7, "on_time_pct": 61.6, "avg_delay": -0.57, "spend": 1286080.0, "avg_unit_cost": 3.57, "risk_score": 2.3}, {"name": "Hernandez Inc Raw Materials", "country": "Slovakia (Slovak Republic)", "reliability_pct": 79.2, "on_time_pct": 51.7, "avg_delay": 0.45, "spend": 1280767.0, "avg_unit_cost": 3.8, "risk_score": 20.8}, {"name": "Stewart LLC Raw Materials", "country": "Puerto Rico", "reliability_pct": 86.9, "on_time_pct": 57.2, "avg_delay": 0.08, "spend": 1279560.0, "avg_unit_cost": 3.9, "risk_score": 13.1}, {"name": "Cole LLC Raw Materials", "country": "Uzbekistan", "reliability_pct": 78.9, "on_time_pct": 53.2, "avg_delay": 0.32, "spend": 1278731.0, "avg_unit_cost": 3.8, "risk_score": 21.1}, {"name": "Hines and Sons Raw Materials", "country": "Greenland", "reliability_pct": 82.1, "on_time_pct": 51.8, "avg_delay": 0.22, "spend": 1278554.0, "avg_unit_cost": 3.8, "risk_score": 17.9}, {"name": "Rodriguez, Figueroa and Sanchez Raw Materials", "country": "Italy", "reliability_pct": 87.8, "on_time_pct": 54.5, "avg_delay": 0.01, "spend": 1275711.0, "avg_unit_cost": 3.91, "risk_score": 12.2}, {"name": "Benson Inc Raw Materials", "country": "Equatorial Guinea", "reliability_pct": 86.3, "on_time_pct": 57.8, "avg_delay": -0.22, "spend": 1274080.0, "avg_unit_cost": 3.6, "risk_score": 13.7}, {"name": "Richardson-Salinas Raw Materials", "country": "Guernsey", "reliability_pct": 79.3, "on_time_pct": 57.7, "avg_delay": 0.16, "spend": 1273910.0, "avg_unit_cost": 3.62, "risk_score": 20.7}, {"name": "Coffey-Phillips Raw Materials", "country": "Myanmar", "reliability_pct": 99.1, "on_time_pct": 66.7, "avg_delay": -0.66, "spend": 1271912.0, "avg_unit_cost": 3.83, "risk_score": 0.9}, {"name": "Lewis-Clayton Raw Materials", "country": "Bolivia", "reliability_pct": 77.8, "on_time_pct": 50.0, "avg_delay": 0.18, "spend": 1268675.0, "avg_unit_cost": 3.64, "risk_score": 22.2}, {"name": "Jordan LLC Raw Materials", "country": "Holy See (Vatican City State)", "reliability_pct": 91.4, "on_time_pct": 62.2, "avg_delay": -0.34, "spend": 1268363.0, "avg_unit_cost": 4.17, "risk_score": 8.6}, {"name": "Sellers, George and Burns Raw Materials", "country": "New Caledonia", "reliability_pct": 84.5, "on_time_pct": 57.6, "avg_delay": -0.09, "spend": 1262544.0, "avg_unit_cost": 4.23, "risk_score": 15.5}, {"name": "Reid-Diaz Raw Materials", "country": "Seychelles", "reliability_pct": 85.1, "on_time_pct": 55.6, "avg_delay": -0.2, "spend": 1260450.0, "avg_unit_cost": 3.72, "risk_score": 14.9}, {"name": "Gonzales-Harrison Raw Materials", "country": "Morocco", "reliability_pct": 92.9, "on_time_pct": 53.6, "avg_delay": -0.19, "spend": 1259046.0, "avg_unit_cost": 3.82, "risk_score": 7.1}, {"name": "Saunders, Becker and Taylor Raw Materials", "country": "United States Minor Outlying Islands", "reliability_pct": 96.8, "on_time_pct": 65.6, "avg_delay": -0.57, "spend": 1254489.0, "avg_unit_cost": 3.43, "risk_score": 3.2}, {"name": "Robinson-Brock Raw Materials", "country": "Kiribati", "reliability_pct": 92.5, "on_time_pct": 56.3, "avg_delay": -0.14, "spend": 1253614.0, "avg_unit_cost": 3.96, "risk_score": 7.5}, {"name": "Edwards, Baker and Anderson Raw Materials", "country": "Heard Island and McDonald Islands", "reliability_pct": 99.4, "on_time_pct": 67.4, "avg_delay": -0.64, "spend": 1252407.0, "avg_unit_cost": 4.02, "risk_score": 0.6}, {"name": "Brewer-Henry Raw Materials", "country": "Faroe Islands", "reliability_pct": 75.9, "on_time_pct": 55.9, "avg_delay": 0.26, "spend": 1252114.0, "avg_unit_cost": 3.98, "risk_score": 24.1}, {"name": "Huang, Cole and Pacheco Raw Materials", "country": "Mali", "reliability_pct": 86.4, "on_time_pct": 55.1, "avg_delay": -0.09, "spend": 1249307.0, "avg_unit_cost": 3.67, "risk_score": 13.6}, {"name": "Sanders-Love Raw Materials", "country": "Jersey", "reliability_pct": 99.3, "on_time_pct": 63.9, "avg_delay": -0.62, "spend": 1248349.0, "avg_unit_cost": 3.85, "risk_score": 0.7}, {"name": "Terry-Spencer Raw Materials", "country": "Lao People's Democratic Republic", "reliability_pct": 92.3, "on_time_pct": 55.7, "avg_delay": -0.39, "spend": 1248066.0, "avg_unit_cost": 4.02, "risk_score": 7.7}, {"name": "Hodges PLC Raw Materials", "country": "Luxembourg", "reliability_pct": 84.3, "on_time_pct": 63.2, "avg_delay": -0.32, "spend": 1246107.0, "avg_unit_cost": 3.77, "risk_score": 15.7}, {"name": "Manning Group Raw Materials", "country": "Puerto Rico", "reliability_pct": 82.1, "on_time_pct": 50.0, "avg_delay": 0.16, "spend": 1245406.0, "avg_unit_cost": 3.64, "risk_score": 17.9}, {"name": "Wilson LLC Raw Materials", "country": "Equatorial Guinea", "reliability_pct": 86.1, "on_time_pct": 58.7, "avg_delay": -0.1, "spend": 1233967.0, "avg_unit_cost": 3.54, "risk_score": 13.9}, {"name": "Wilson-Jones Raw Materials", "country": "New Zealand", "reliability_pct": 90.0, "on_time_pct": 62.2, "avg_delay": -0.36, "spend": 1232200.0, "avg_unit_cost": 4.15, "risk_score": 10.0}, {"name": "King-Martinez Raw Materials", "country": "Christmas Island", "reliability_pct": 76.7, "on_time_pct": 51.4, "avg_delay": 0.34, "spend": 1228862.0, "avg_unit_cost": 3.87, "risk_score": 23.3}, {"name": "Hoffman-Rodriguez Raw Materials", "country": "Papua New Guinea", "reliability_pct": 97.5, "on_time_pct": 66.8, "avg_delay": -0.53, "spend": 1220960.0, "avg_unit_cost": 3.83, "risk_score": 2.5}, {"name": "Hudson-Barnett Raw Materials", "country": "Portugal", "reliability_pct": 91.5, "on_time_pct": 65.4, "avg_delay": -0.48, "spend": 1209973.0, "avg_unit_cost": 3.91, "risk_score": 8.5}, {"name": "Wilson, Pena and Rich Raw Materials", "country": "Poland", "reliability_pct": 92.8, "on_time_pct": 67.2, "avg_delay": -0.3, "spend": 1194705.0, "avg_unit_cost": 3.76, "risk_score": 7.2}, {"name": "Spencer-Garcia Raw Materials", "country": "Israel", "reliability_pct": 89.1, "on_time_pct": 63.7, "avg_delay": -0.33, "spend": 1170646.0, "avg_unit_cost": 3.79, "risk_score": 10.9}, {"name": "Moore, Watson and Campbell Raw Materials", "country": "Palau", "reliability_pct": 91.8, "on_time_pct": 60.2, "avg_delay": -0.45, "spend": 1161398.0, "avg_unit_cost": 4.05, "risk_score": 8.2}, {"name": "Davis-Williams Raw Materials", "country": "Cayman Islands", "reliability_pct": 80.7, "on_time_pct": 51.6, "avg_delay": -0.05, "spend": 1158739.0, "avg_unit_cost": 3.61, "risk_score": 19.3}, {"name": "Clark, Robinson and Kane Raw Materials", "country": "Namibia", "reliability_pct": 94.1, "on_time_pct": 60.2, "avg_delay": -0.35, "spend": 1124152.0, "avg_unit_cost": 3.76, "risk_score": 5.9}, {"name": "Reyes Inc Raw Materials", "country": "Greenland", "reliability_pct": 92.0, "on_time_pct": 63.6, "avg_delay": -0.29, "spend": 1119634.0, "avg_unit_cost": 3.66, "risk_score": 8.0}, {"name": "Stone PLC Raw Materials", "country": "Romania", "reliability_pct": 75.2, "on_time_pct": 53.4, "avg_delay": 0.47, "spend": 1112160.0, "avg_unit_cost": 3.66, "risk_score": 24.8}, {"name": "Mccarthy Inc Raw Materials", "country": "Mauritania", "reliability_pct": 93.8, "on_time_pct": 68.6, "avg_delay": -0.5, "spend": 1076347.0, "avg_unit_cost": 3.72, "risk_score": 6.2}, {"name": "Romero PLC Raw Materials", "country": "Kenya", "reliability_pct": 91.3, "on_time_pct": 60.6, "avg_delay": -0.12, "spend": 1061330.0, "avg_unit_cost": 3.79, "risk_score": 8.7}, {"name": "Navarro, Marsh and Hurst Raw Materials", "country": "Hong Kong", "reliability_pct": 75.1, "on_time_pct": 56.1, "avg_delay": 0.05, "spend": 1028721.0, "avg_unit_cost": 3.42, "risk_score": 24.9}], "all_warehouses": [{"name": "Global Hub - North Christopherside RDC", "city": "Lake Rachelbury", "country": "Montserrat", "utilization_pct": 2.9}, {"name": "Global Hub - Barbaramouth RDC", "city": "Lake Erika", "country": "Moldova", "utilization_pct": 2.9}, {"name": "Global Hub - North Marieberg RDC", "city": "Bradleyville", "country": "Angola", "utilization_pct": 2.3}, {"name": "Global Hub - Nicholaston RDC", "city": "East Suzanne", "country": "British Indian Ocean Territory (Chagos Archipelago)", "utilization_pct": 2.3}, {"name": "Global Hub - New Julie RDC", "city": "Garciachester", "country": "Uruguay", "utilization_pct": 2.2}, {"name": "Global Hub - Rhodesside RDC", "city": "Novakmouth", "country": "Antarctica (the territory South of 60 deg S)", "utilization_pct": 2.2}, {"name": "Global Hub - Williamsbury RDC", "city": "South Ashley", "country": "Ecuador", "utilization_pct": 2.0}, {"name": "Global Hub - Kristenmouth RDC", "city": "Ericberg", "country": "Saint Vincent and the Grenadines", "utilization_pct": 1.9}, {"name": "Global Hub - Port Tanyaside RDC", "city": "Rodriguezville", "country": "Eritrea", "utilization_pct": 1.7}, {"name": "Global Hub - Taylorport RDC", "city": "Fergusonchester", "country": "Mayotte", "utilization_pct": 1.7}], "all_customers": [{"name": "Burns Inc Retailer", "type": "Retailer", "country": "Puerto Rico", "revenue": 227990.0}, {"name": "Miller-Young Retailer", "type": "Retailer", "country": "Iran", "revenue": 215620.0}, {"name": "Guerrero Group Wholesaler", "type": "Wholesaler", "country": "Uzbekistan", "revenue": 215365.0}, {"name": "Dillon-Beard Retailer", "type": "Retailer", "country": "Georgia", "revenue": 211261.0}, {"name": "Downs, Powell and Anderson Wholesaler", "type": "Wholesaler", "country": "Iraq", "revenue": 209763.0}, {"name": "Clark Ltd Retailer", "type": "Retailer", "country": "Western Sahara", "revenue": 209265.0}, {"name": "Miller, Davis and Anderson Retailer", "type": "Retailer", "country": "Burkina Faso", "revenue": 208224.0}, {"name": "Skinner Ltd Wholesaler", "type": "Wholesaler", "country": "Bulgaria", "revenue": 206641.0}, {"name": "Wagner-Miller Wholesaler", "type": "Wholesaler", "country": "Cameroon", "revenue": 206388.0}, {"name": "Taylor, Rose and Rush Wholesaler", "type": "Wholesaler", "country": "Micronesia", "revenue": 203951.0}, {"name": "Mitchell, Dorsey and Cohen Retailer", "type": "Retailer", "country": "Grenada", "revenue": 203793.0}, {"name": "Wang Ltd Retailer", "type": "Retailer", "country": "India", "revenue": 201784.0}, {"name": "White, Coleman and Barry Retailer", "type": "Retailer", "country": "Kiribati", "revenue": 201559.0}, {"name": "Nielsen-Mendoza Retailer", "type": "Retailer", "country": "Saint Kitts and Nevis", "revenue": 201096.0}, {"name": "Miranda, Reese and Johnson Retailer", "type": "Retailer", "country": "Malaysia", "revenue": 198120.0}, {"name": "Guzman and Sons Wholesaler", "type": "Wholesaler", "country": "Rwanda", "revenue": 198038.0}, {"name": "Figueroa, Mcpherson and Howard Retailer", "type": "Retailer", "country": "Western Sahara", "revenue": 197215.0}, {"name": "Wilson, Stewart and Hobbs Retailer", "type": "Retailer", "country": "Poland", "revenue": 196381.0}, {"name": "Sanchez PLC Retailer", "type": "Retailer", "country": "French Southern Territories", "revenue": 195901.0}, {"name": "Simpson LLC Retailer", "type": "Retailer", "country": "Turkmenistan", "revenue": 195356.0}, {"name": "Wilson Inc Retailer", "type": "Retailer", "country": "French Southern Territories", "revenue": 195353.0}, {"name": "Mcclure Group Wholesaler", "type": "Wholesaler", "country": "Ethiopia", "revenue": 195151.0}, {"name": "Edwards, Donovan and Marquez Retailer", "type": "Retailer", "country": "United Arab Emirates", "revenue": 194507.0}, {"name": "Harris Ltd Wholesaler", "type": "Wholesaler", "country": "Barbados", "revenue": 193934.0}, {"name": "Coleman-Bennett Retailer", "type": "Retailer", "country": "Jersey", "revenue": 193820.0}, {"name": "Murray Group Wholesaler", "type": "Wholesaler", "country": "Chad", "revenue": 192970.0}, {"name": "Rhodes-Holland Retailer", "type": "Retailer", "country": "Japan", "revenue": 192626.0}, {"name": "Williamson Group Wholesaler", "type": "Wholesaler", "country": "Congo", "revenue": 192599.0}, {"name": "Wong, Thomas and Walter Retailer", "type": "Retailer", "country": "Indonesia", "revenue": 192533.0}, {"name": "Davis, Ellis and Davis Wholesaler", "type": "Wholesaler", "country": "Vietnam", "revenue": 192253.0}, {"name": "Berry Group Wholesaler", "type": "Wholesaler", "country": "Nigeria", "revenue": 192241.0}, {"name": "Castro and Sons Retailer", "type": "Retailer", "country": "Macao", "revenue": 191666.0}, {"name": "Underwood, Bartlett and Russell Wholesaler", "type": "Wholesaler", "country": "New Caledonia", "revenue": 191473.0}, {"name": "Wallace, Brown and Martinez Wholesaler", "type": "Wholesaler", "country": "French Guiana", "revenue": 190994.0}, {"name": "Chen LLC Wholesaler", "type": "Wholesaler", "country": "Greece", "revenue": 190967.0}, {"name": "Grimes, Arnold and Lawson Retailer", "type": "Retailer", "country": "Ethiopia", "revenue": 190840.0}, {"name": "Marshall Ltd Retailer", "type": "Retailer", "country": "Jordan", "revenue": 190158.0}, {"name": "Thomas-Wiggins Wholesaler", "type": "Wholesaler", "country": "Bosnia and Herzegovina", "revenue": 189927.0}, {"name": "Coleman, Thompson and Huber Retailer", "type": "Retailer", "country": "Bahamas", "revenue": 189817.0}, {"name": "Wilson PLC Wholesaler", "type": "Wholesaler", "country": "Heard Island and McDonald Islands", "revenue": 189337.0}, {"name": "Gould PLC Retailer", "type": "Retailer", "country": "Cayman Islands", "revenue": 188640.0}, {"name": "Clark LLC Wholesaler", "type": "Wholesaler", "country": "Botswana", "revenue": 187886.0}, {"name": "Obrien-Pittman Retailer", "type": "Retailer", "country": "Norfolk Island", "revenue": 187844.0}, {"name": "Cook PLC Retailer", "type": "Retailer", "country": "Syrian Arab Republic", "revenue": 187566.0}, {"name": "Webb, Carroll and Kim Retailer", "type": "Retailer", "country": "Seychelles", "revenue": 187463.0}, {"name": "Black Group Retailer", "type": "Retailer", "country": "Uzbekistan", "revenue": 187307.0}, {"name": "Welch LLC Retailer", "type": "Retailer", "country": "Switzerland", "revenue": 187303.0}, {"name": "Robinson-Clark Retailer", "type": "Retailer", "country": "Mali", "revenue": 187277.0}, {"name": "Trevino, Haney and Miller Wholesaler", "type": "Wholesaler", "country": "Libyan Arab Jamahiriya", "revenue": 187049.0}, {"name": "Valdez-Jacobs E-commerce", "type": "E-commerce", "country": "Belgium", "revenue": 186812.0}], "all_products": [{"name": "Laundry Item 0683", "category": "Laundry", "revenue": 451232.0}, {"name": "Laundry Item 0629", "category": "Laundry", "revenue": 418589.0}, {"name": "Laundry Item 0547", "category": "Laundry", "revenue": 398300.0}, {"name": "Laundry Item 0748", "category": "Laundry", "revenue": 397740.0}, {"name": "Laundry Item 0812", "category": "Laundry", "revenue": 393134.0}, {"name": "Laundry Item 0703", "category": "Laundry", "revenue": 390656.0}, {"name": "Personal Care Item 0302", "category": "Personal Care", "revenue": 388729.0}, {"name": "Laundry Item 0998", "category": "Laundry", "revenue": 388223.0}, {"name": "Laundry Item 0940", "category": "Laundry", "revenue": 382934.0}, {"name": "Laundry Item 0440", "category": "Laundry", "revenue": 380912.0}, {"name": "Laundry Item 0964", "category": "Laundry", "revenue": 379770.0}, {"name": "Laundry Item 0689", "category": "Laundry", "revenue": 369806.0}, {"name": "Laundry Item 0361", "category": "Laundry", "revenue": 368333.0}, {"name": "Personal Care Item 0925", "category": "Personal Care", "revenue": 362616.0}, {"name": "Laundry Item 0969", "category": "Laundry", "revenue": 359690.0}, {"name": "Personal Care Item 0735", "category": "Personal Care", "revenue": 357330.0}, {"name": "Laundry Item 0955", "category": "Laundry", "revenue": 350845.0}, {"name": "Laundry Item 0485", "category": "Laundry", "revenue": 345573.0}, {"name": "Personal Care Item 0791", "category": "Personal Care", "revenue": 343859.0}, {"name": "Laundry Item 0615", "category": "Laundry", "revenue": 334952.0}, {"name": "Laundry Item 0759", "category": "Laundry", "revenue": 333791.0}, {"name": "Personal Care Item 0487", "category": "Personal Care", "revenue": 328191.0}, {"name": "Laundry Item 0725", "category": "Laundry", "revenue": 324994.0}, {"name": "Laundry Item 0890", "category": "Laundry", "revenue": 323407.0}, {"name": "Laundry Item 0674", "category": "Laundry", "revenue": 322826.0}, {"name": "Laundry Item 0572", "category": "Laundry", "revenue": 321975.0}, {"name": "Personal Care Item 0580", "category": "Personal Care", "revenue": 321331.0}, {"name": "Laundry Item 0737", "category": "Laundry", "revenue": 320069.0}, {"name": "Laundry Item 0728", "category": "Laundry", "revenue": 319701.0}, {"name": "Personal Care Item 0415", "category": "Personal Care", "revenue": 319027.0}, {"name": "Laundry Item 0561", "category": "Laundry", "revenue": 317976.0}, {"name": "Personal Care Item 0537", "category": "Personal Care", "revenue": 317708.0}, {"name": "Laundry Item 0769", "category": "Laundry", "revenue": 317382.0}, {"name": "Laundry Item 0355", "category": "Laundry", "revenue": 314491.0}, {"name": "Laundry Item 0908", "category": "Laundry", "revenue": 314379.0}, {"name": "Personal Care Item 0937", "category": "Personal Care", "revenue": 314247.0}, {"name": "Laundry Item 0651", "category": "Laundry", "revenue": 313744.0}, {"name": "Personal Care Item 0381", "category": "Personal Care", "revenue": 313172.0}, {"name": "Personal Care Item 0512", "category": "Personal Care", "revenue": 311842.0}, {"name": "Personal Care Item 0896", "category": "Personal Care", "revenue": 310243.0}, {"name": "Laundry Item 0729", "category": "Laundry", "revenue": 309455.0}, {"name": "Personal Care Item 0989", "category": "Personal Care", "revenue": 307128.0}, {"name": "Personal Care Item 0935", "category": "Personal Care", "revenue": 304813.0}, {"name": "Laundry Item 0976", "category": "Laundry", "revenue": 304669.0}, {"name": "Laundry Item 0943", "category": "Laundry", "revenue": 304505.0}, {"name": "Personal Care Item 0916", "category": "Personal Care", "revenue": 304245.0}, {"name": "Laundry Item 0474", "category": "Laundry", "revenue": 303977.0}, {"name": "Laundry Item 0941", "category": "Laundry", "revenue": 303908.0}, {"name": "Personal Care Item 0762", "category": "Personal Care", "revenue": 301999.0}, {"name": "Laundry Item 0568", "category": "Laundry", "revenue": 300743.0}]}</script>
+<script>
+const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
+
+Chart.defaults.font.family = "'Space Mono', monospace";
+Chart.defaults.font.size = 10.5;
+Chart.defaults.color = "#9B968B";
+Chart.defaults.borderColor = "rgba(52,54,59,0.8)";
+
+const COLORS = { blue:'#2C5573', teal:'#4C8067', amber:'#B9782A', red:'#9C3A2B', violet:'#6B5B95', green:'#3E6B49', dim:'#59503E' };
+const PALETTE = ['#B9782A','#2C5573','#9C3A2B','#3E6B49','#6B5B95','#8A7148','#4C8067','#7A5240'];
+
+function fmtUSD(n){
+  if(n===null||n===undefined) return '$0';
+  const sign = n<0?'-':'';
+  const abs = Math.abs(n);
+  if(abs>=1e9) return sign+'$'+(abs/1e9).toFixed(2)+'B';
+  if(abs>=1e6) return sign+'$'+(abs/1e6).toFixed(2)+'M';
+  if(abs>=1e3) return sign+'$'+(abs/1e3).toFixed(1)+'K';
+  return sign+'$'+Math.round(abs).toLocaleString();
+}
+function fmtNum(n){ return Math.round(n).toLocaleString(); }
+function fmtPct(n){ return (n===null||n===undefined) ? '—' : n.toFixed(1)+'%'; }
+function statusColor(s){ return s==='good'?COLORS.teal : s==='warn'?COLORS.amber : COLORS.red; }
+function statusWord(s){ return s==='good'?'On Track' : s==='warn'?'Watch' : 'At Risk'; }
+
+/* ============ NAV DEFINITION ============ */
+const NAV = [
+  {group:"Overview", items:[
+    {id:'exec', label:'Executive Command Center', icon:'EX'},
+    {id:'ai', label:'AI Decision Center', icon:'AI'},
+    {id:'map', label:'Supply Chain Map', icon:'NW'},
+    {id:'risk', label:'Risk Heat Map', icon:'RK'},
+    {id:'forecast', label:'Forecasting', icon:'FC'},
+    {id:'scenario', label:'Scenario Analysis', icon:'SC'},
+  ]},
+  {group:"Source & Make", items:[
+    {id:'procurement', label:'Procurement', icon:'PO'},
+    {id:'suppliers', label:'Supplier Analytics', icon:'SP'},
+    {id:'manufacturing', label:'Manufacturing', icon:'MF'},
+  ]},
+  {group:"Store & Move", items:[
+    {id:'inventory', label:'Inventory', icon:'IN'},
+    {id:'warehouse', label:'Warehouse Analytics', icon:'WH'},
+    {id:'transportation', label:'Transportation', icon:'TR'},
+    {id:'sustainability', label:'Sustainability', icon:'CO'},
+  ]},
+  {group:"Deliver & Sell", items:[
+    {id:'sales', label:'Sales Analytics', icon:'SL'},
+    {id:'customer', label:'Customer Analytics', icon:'CX'},
+    {id:'benchmark', label:'Benchmarking', icon:'BM'},
+  ]},
+];
+const TITLES = {exec:'Executive Command Center', procurement:'Procurement Analytics', suppliers:'Supplier Analytics',
+  manufacturing:'Manufacturing Dashboard', inventory:'Inventory Dashboard', warehouse:'Warehouse Analytics',
+  transportation:'Transportation Dashboard', sustainability:'Sustainability Dashboard', sales:'Sales Analytics', customer:'Customer Analytics',
+  ai:'AI Decision Center', risk:'Risk Heat Map', map:'Supply Chain Map', forecast:'Demand & Revenue Forecasting',
+  scenario:'Scenario Analysis', benchmark:'Industry Benchmarking'};
+
+const navListEl = document.getElementById('navList');
+NAV.forEach(g=>{
+  const label = document.createElement('div'); label.className='nav-group-label'; label.textContent=g.group;
+  navListEl.appendChild(label);
+  g.items.forEach(it=>{
+    const el = document.createElement('div');
+    el.className='nav-item'; el.dataset.page=it.id;
+    el.innerHTML = `<span class="nav-icon">${it.icon}</span> ${it.label}`;
+    el.onclick = ()=>{ showPage(it.id); if(window.innerWidth<=880) closeSidebarFn(); };
+    navListEl.appendChild(el);
+  });
+});
+
+function showPage(id){
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.page===id));
+  const pagesWrap = document.getElementById('pages');
+  pagesWrap.style.opacity=0;
+  setTimeout(()=>{
+    document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active', p.id==='page-'+id));
+    document.getElementById('pageTitle').textContent = TITLES[id];
+    pagesWrap.style.opacity=1;
+  }, 90);
+}
+
+/* ============ MOBILE SIDEBAR ============ */
+function openSidebarFn(){ document.getElementById('sidebar').classList.add('open'); }
+function closeSidebarFn(){ document.getElementById('sidebar').classList.remove('open'); }
+document.getElementById('openSidebar').onclick = openSidebarFn;
+document.getElementById('closeSidebar').onclick = closeSidebarFn;
+function checkMobile(){
+  const mobile = window.innerWidth<=880;
+  document.getElementById('openSidebar').style.display = mobile?'flex':'none';
+  document.getElementById('closeSidebar').style.display = mobile?'flex':'none';
+}
+checkMobile(); window.addEventListener('resize', checkMobile);
+
+/* ============ FOOTER / RANGE ============ */
+document.getElementById('dateRangeFooter').textContent = DATA.meta.date_range;
+document.getElementById('generatedFooter').textContent = DATA.meta.generated;
+document.getElementById('pageDateRange').textContent = 'Window: ' + DATA.meta.date_range;
+
+/* ============ TICKER ============ */
+function buildTicker(){
+  const e = DATA.executive;
+  const items = [
+    [`Health Score <b>${DATA.health.overall}/100</b> — ${DATA.health.rating}`, DATA.health.overall>=70?'ok':'bad'],
+    [`Revenue <b>${fmtUSD(e.total_revenue)}</b>`, 'ok'],
+    [`Sales OTIF <b>${fmtPct(e.sales_on_time_pct)}</b>`, e.sales_on_time_pct>=90?'ok':'bad'],
+    [`PO On-Time <b>${fmtPct(e.po_on_time_pct)}</b>`, e.po_on_time_pct>=90?'ok':'bad'],
+    [`Shipment On-Time <b>${fmtPct(e.shipment_on_time_pct)}</b>`, e.shipment_on_time_pct>=90?'ok':'bad'],
+    [`Working Capital Blocked <b>${fmtUSD(DATA.business_impact.working_capital_blocked)}</b>`, ''],
+    [`Potential Savings <b>${fmtUSD(DATA.business_impact.potential_savings)}</b>`, 'ok'],
+    [`${DATA.alerts[0].title}: <b>${DATA.alerts[0].detail.split('—')[0].trim()}</b>`, 'bad'],
+    [`Open AI Recommendations: <b>${DATA.ai_recommendations.length}</b>`, ''],
+  ];
+  const html = items.map(([t,c])=>`<span class="${c}">${t}</span>`).join('');
+  document.getElementById('tickerTrack').innerHTML = html + html;
+}
+buildTicker();
+
+/* ============ GLOBAL SEARCH ============ */
+const searchIndex = [
+  ...DATA.all_suppliers.map(s=>({name:s.name, tag:'Supplier', page:'suppliers'})),
+  ...DATA.all_customers.map(c=>({name:c.name, tag:'Customer', page:'customer'})),
+  ...DATA.all_products.map(p=>({name:p.name, tag:'Product', page:'inventory'})),
+  ...DATA.all_warehouses.map(w=>({name:w.name, tag:'Warehouse', page:'warehouse'})),
+];
+const searchInput = document.getElementById('globalSearch');
+const searchResultsEl = document.getElementById('globalSearchResults');
+searchInput.addEventListener('input', ()=>{
+  const q = searchInput.value.trim().toLowerCase();
+  if(q.length<2){ searchResultsEl.classList.remove('show'); searchResultsEl.innerHTML=''; return; }
+  const hits = searchIndex.filter(x=>x.name.toLowerCase().includes(q)).slice(0,12);
+  searchResultsEl.innerHTML = hits.length ? hits.map(h=>`<div class="search-hit" data-page="${h.page}"><b>${h.name}</b><span class="shtag">${h.tag}</span></div>`).join('') : `<div class="search-hit">No matches</div>`;
+  searchResultsEl.classList.add('show');
+  searchResultsEl.querySelectorAll('.search-hit[data-page]').forEach(el=>{
+    el.onclick = ()=>{ showPage(el.dataset.page); searchResultsEl.classList.remove('show'); searchInput.value=''; if(window.innerWidth<=880) closeSidebarFn(); };
+  });
+});
+</script>
+
+<script>
+/* ============ GLOBAL FILTER BAR ============ */
+const regions = [...new Set(DATA.sales.revenue_by_region.labels)];
+const filterBarEl = document.getElementById('filterBar');
+filterBarEl.innerHTML = `
+  <label>Region</label>
+  <select id="fRegion"><option value="">All Regions</option>${regions.map(r=>`<option value="${r}">${r}</option>`).join('')}</select>
+  <label>Product Category</label>
+  <select id="fCategory"><option value="">All Categories</option>${DATA.inventory.value_by_category.labels.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
+  <label>Period</label>
+  <select id="fPeriod"><option value="all">Full Window</option><option value="recent">Most Recent Half</option></select>
+  <span class="filter-tag" id="filterActiveTag" style="display:none"></span>
+`;
+function applyFilters(){
+  const region = document.getElementById('fRegion').value;
+  const cat = document.getElementById('fCategory').value;
+  const tag = document.getElementById('filterActiveTag');
+  const parts = [];
+  if(region) parts.push('Region: '+region);
+  if(cat) parts.push('Category: '+cat);
+  if(parts.length){ tag.style.display='inline-block'; tag.textContent = 'Filtered — ' + parts.join(' · ') + ' (highlighting relevant rows below)'; }
+  else { tag.style.display='none'; }
+  document.querySelectorAll('tr[data-region]').forEach(tr=>{
+    tr.style.opacity = (region && tr.dataset.region!==region) ? '0.25' : '1';
+  });
+  document.querySelectorAll('tr[data-category]').forEach(tr=>{
+    tr.style.opacity = (cat && tr.dataset.category!==cat) ? '0.25' : '1';
+  });
+}
+document.getElementById('fRegion').onchange = applyFilters;
+document.getElementById('fCategory').onchange = applyFilters;
+document.getElementById('fPeriod').onchange = ()=>{
+  const usePrev = document.getElementById('fPeriod').value==='recent';
+  updateExecKpisFromPeriod(usePrev);
+};
+
+function updateExecKpisFromPeriod(showPrevious){
+  const kp = DATA.kpi_periods;
+  const rev = showPrevious ? kp.revenue.previous : kp.revenue.current;
+  const sot = showPrevious ? kp.sales_on_time.previous : kp.sales_on_time.current;
+  const pot = showPrevious ? kp.po_on_time.previous : kp.po_on_time.current;
+  const sht = showPrevious ? kp.shipment_on_time.previous : kp.shipment_on_time.current;
+  setText('kpiRevenueVal', fmtUSD(rev));
+  setText('kpiSotVal', fmtPct(sot));
+  setText('kpiPotVal', fmtPct(pot));
+  setText('kpiShtVal', fmtPct(sht));
+}
+function setText(id, val){ const el=document.getElementById(id); if(el) el.textContent = val; }
+
+/* ============ SCENARIO SIMULATOR ============ */
+const SCENARIOS = {
+  Normal: { label:'Normal Operations', revenue:1, sot:1, pot:1, sht:1, inv:1, delay:1, reliability:1, note:'Baseline — current measured performance.' },
+  Holiday: { label:'Holiday Peak', revenue:1.32, sot:0.93, pot:0.95, sht:0.90, inv:0.80, delay:1.25, reliability:0.97, note:'Demand surge (+32%) strains fulfillment and reduces on-time performance.' },
+  FuelCrisis: { label:'Fuel Crisis', revenue:0.97, sot:0.88, pot:0.90, sht:0.78, inv:1.05, delay:1.6, reliability:0.95, note:'Freight cost and transit delay spike; on-time transportation performance drops sharply.' },
+  DemandSpike: { label:'Demand Spike', revenue:1.55, sot:0.85, pot:0.92, sht:0.87, inv:0.55, delay:1.15, reliability:0.98, note:'Sudden +55% demand depletes inventory cover and stresses fill rate.' },
+  SupplierFailure: { label:'Supplier Failure', revenue:0.90, sot:0.80, pot:0.62, sht:0.85, inv:0.75, delay:2.1, reliability:0.68, note:'Key supplier disruption cuts reliability ~30% and doubles delivery delay.' },
+};
+let currentScenario = 'Normal';
+function applyScenario(key){
+  currentScenario = key;
+  const s = SCENARIOS[key];
+  const b = DATA.scenario_baseline;
+  document.querySelectorAll('.scenario-btn').forEach(btn=>btn.classList.toggle('active', btn.dataset.key===key));
+  const revenue = b.revenue*s.revenue, sot = Math.min(100,b.sales_on_time*s.sot), pot = Math.min(100,b.po_on_time*s.pot),
+        sht = Math.min(100,b.shipment_on_time*s.sht), inv = b.inventory_value*s.inv, delay = b.avg_delay*s.delay, rel = Math.min(100,b.avg_reliability*s.reliability);
+  const box = document.getElementById('scenarioResults');
+  if(!box) return;
+  box.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Projected Revenue</div><div class="kpi-value">${fmtUSD(revenue)}</div><div class="kpi-delta ${revenue>=b.revenue?'good':'bad'}">${revenue>=b.revenue?'▲':'▼'} ${Math.abs(((revenue-b.revenue)/b.revenue)*100).toFixed(1)}% vs baseline</div></div>
+      <div class="kpi-card" style="--accent:${sot>=90?COLORS.teal:COLORS.red}"><div class="kpi-label">Sales OTIF</div><div class="kpi-value">${fmtPct(sot)}</div></div>
+      <div class="kpi-card" style="--accent:${pot>=90?COLORS.teal:COLORS.red}"><div class="kpi-label">PO On-Time</div><div class="kpi-value">${fmtPct(pot)}</div></div>
+      <div class="kpi-card" style="--accent:${sht>=90?COLORS.teal:COLORS.red}"><div class="kpi-label">Shipment On-Time</div><div class="kpi-value">${fmtPct(sht)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.violet}"><div class="kpi-label">Projected Inventory Value</div><div class="kpi-value">${fmtUSD(inv)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Avg PO Delay</div><div class="kpi-value">${delay.toFixed(2)} <small>days</small></div></div>
+      <div class="kpi-card" style="--accent:${rel>=90?COLORS.teal:COLORS.red}"><div class="kpi-label">Supplier Reliability</div><div class="kpi-value">${fmtPct(rel)}</div></div>
+    </div>
+    <div class="data-flag">NOTE — ${s.note} Figures are the measured baseline adjusted by scenario multipliers calibrated to typical disruption magnitudes — a planning aid, not a statistical forecast.</div>
+  `;
+  if(window.scenarioChart){
+    window.scenarioChart.data.datasets[0].data = [b.revenue, revenue];
+    window.scenarioChart.data.datasets[1].data = [b.shipment_on_time, sht];
+    window.scenarioChart.update();
+  }
+}
+</script>
+
+<script>
+/* ============ AI CHAT ASSISTANT (rule-based, runs entirely over embedded DATA — no external calls) ============ */
+const chatBtn = document.getElementById('chatBtn');
+const chatPanel = document.getElementById('chatPanel');
+const chatBody = document.getElementById('chatBody');
+const chatSuggestions = document.getElementById('chatSuggestions');
+const chatInput = document.getElementById('chatInput');
+
+chatBtn.onclick = ()=>{ chatPanel.classList.toggle('open'); if(chatPanel.classList.contains('open') && chatBody.children.length===0) initChat(); };
+document.getElementById('chatClose').onclick = ()=> chatPanel.classList.remove('open');
+
+function addChatMsg(text, who){
+  const d = document.createElement('div');
+  d.className = 'chat-msg '+who;
+  d.innerHTML = text;
+  chatBody.appendChild(d);
+  chatBody.scrollTop = chatBody.scrollHeight;
+}
+
+const SUGGESTIONS = ["Why is inventory high?", "Which supplier is riskiest?", "Forecast next 90 days", "Show delayed shipments", "What's our health score?", "Which customers are at risk?"];
+function initChat(){
+  addChatMsg("Hi — I'm your supply chain analyst. I answer using the live numbers already loaded in this dashboard (no external API call). Try one of the questions below, or type your own.", 'bot');
+  chatSuggestions.innerHTML = SUGGESTIONS.map(s=>`<div class="chat-chip">${s}</div>`).join('');
+  chatSuggestions.querySelectorAll('.chat-chip').forEach(c=> c.onclick = ()=>{ chatInput.value=c.textContent; sendChat(); });
+}
+
+function answerQuery(q){
+  const s = q.toLowerCase();
+  const e = DATA.executive;
+  if(/inventory/.test(s) && /(high|excess|why)/.test(s)){
+    const top = DATA.inventory.top_excess_products[0];
+    return `Excess inventory sits at <b>${fmtPct(DATA.inventory.excess_rate_pct)}</b> of SKU-locations, worth <b>${fmtUSD(DATA.business_impact.working_capital_blocked)}</b> in working capital. The single largest position is <b>${top.product}</b> at ${fmtUSD(top.value)} above its reorder point. Recommend promotions or a replenishment pause — see the AI Decision Center for the full list.`;
+  }
+  if(/suppl/.test(s) && /(risk|worst|bad)/.test(s)){
+    const w = DATA.procurement.worst_reliability_suppliers[0];
+    return `The riskiest supplier is <b>${w.name}</b> — reliability at just ${fmtPct(w.reliability_pct)}, averaging ${w.avg_delay} days of delay, with ${fmtUSD(w.spend)} in exposed spend. Consider dual-sourcing or renegotiating SLAs.`;
+  }
+  if(/forecast/.test(s) || /next.*(days|month)/.test(s)){
+    const f = DATA.forecast.revenue;
+    return `Revenue trend is ${f.slope>=0?'rising':'declining'} at roughly ${fmtUSD(Math.abs(f.slope))}/month. Projected revenue: 30d ${fmtUSD(f.forecast['30'])}, 60d ${fmtUSD(f.forecast['60'])}, 90d ${fmtUSD(f.forecast['90'])}. Full detail is on the Forecasting page.`;
+  }
+  if(/delay|late|shipment/.test(s)){
+    const c = DATA.transportation.worst_carriers[0];
+    return `Shipment on-time rate is <b>${fmtPct(e.shipment_on_time_pct)}</b> overall. Worst-performing carrier: <b>${c.carrier}</b> at ${fmtPct(c.on_time_pct)} on-time across ${fmtNum(c.shipments)} shipments, averaging ${c.avg_delay} days late.`;
+  }
+  if(/health/.test(s) && /score/.test(s)){
+    return `Overall Supply Chain Health Score is <b>${DATA.health.overall}/100</b> (${DATA.health.rating}). Weakest domain: <b>${Object.entries(DATA.health.domains).sort((a,b)=>a[1]-b[1])[0][0]}</b>. See the Executive Command Center for the full breakdown.`;
+  }
+  if(/customer/.test(s) && /(risk|late|churn)/.test(s)){
+    const c = DATA.customer_analytics.segments.find(x=>x.segment==='At Risk') || DATA.customer_analytics.segments[0];
+    return `<b>${c.count}</b> customers fall in the "At Risk" RFM segment, representing ${fmtUSD(c.value)} in historical revenue. See Customer Analytics for the full segmentation and OTIF gap list.`;
+  }
+  if(/revenue|sales/.test(s)){
+    return `Total revenue across the data window is <b>${fmtUSD(e.total_revenue)}</b> with a gross margin of ${fmtPct(e.gross_margin_pct)}. Top product: ${DATA.sales.top_products[0].name} (${fmtUSD(DATA.sales.top_products[0].revenue)}).`;
+  }
+  if(/warehouse|capacity/.test(s)){
+    const w = DATA.warehouse.top_utilized[0];
+    return `Average warehouse utilization is <b>${fmtPct(DATA.warehouse.avg_utilization_pct)}</b>. Most utilized site: ${w.name} at ${fmtPct(w.utilization_pct)}.`;
+  }
+  if(/co2|emission|carbon|sustainab/.test(s)){
+    const c = DATA.transportation.extra.co2;
+    return `Estimated freight emissions total <b>${fmtNum(c.total_tons)} tons CO₂</b> across the window (methodology: standard emission factors by transit mode — see Sustainability page for details).`;
+  }
+  return `I can answer questions about inventory, suppliers, forecasts, shipments, customers, revenue, warehouses, and sustainability using the numbers already in this dashboard. Try: "${SUGGESTIONS[Math.floor(Math.random()*SUGGESTIONS.length)]}"`;
+}
+
+function sendChat(){
+  const val = chatInput.value.trim();
+  if(!val) return;
+  addChatMsg(val, 'user');
+  chatInput.value='';
+  setTimeout(()=> addChatMsg(answerQuery(val), 'bot'), 260);
+}
+document.getElementById('chatSend').onclick = sendChat;
+chatInput.addEventListener('keydown', e=>{ if(e.key==='Enter') sendChat(); });
+</script>
+
+<script>
+/* ============ EXPORTS ============ */
+function downloadBlob(content, filename, type){
+  const blob = new Blob([content], {type});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download=filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById('btnCSV').onclick = ()=>{
+  const rows = [["Metric","Value"]];
+  const e = DATA.executive;
+  rows.push(["Total Revenue", e.total_revenue]);
+  rows.push(["Procurement Spend", e.total_procurement_cost]);
+  rows.push(["Sales On-Time %", e.sales_on_time_pct]);
+  rows.push(["PO On-Time %", e.po_on_time_pct]);
+  rows.push(["Shipment On-Time %", e.shipment_on_time_pct]);
+  rows.push(["Inventory Value", e.total_inventory_value]);
+  rows.push(["Health Score", DATA.health.overall]);
+  rows.push([]);
+  rows.push(["Top Suppliers by Spend"]);
+  rows.push(["Supplier","Spend","Reliability %","On-Time %"]);
+  DATA.procurement.top_suppliers.forEach(s=> rows.push([s.name, s.spend, s.reliability_pct, s.on_time_pct]));
+  rows.push([]);
+  rows.push(["AI Recommendations"]);
+  rows.push(["Category","Priority","Title","Impact","Confidence %"]);
+  DATA.ai_recommendations.forEach(r=> rows.push([r.category, r.priority, r.title, r.impact, r.confidence]));
+  const csv = rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(",")).join("\n");
+  downloadBlob(csv, "supplysphere_export.csv", "text/csv");
+};
+
+document.getElementById('btnXLSX').onclick = ()=>{
+  const wb = XLSX.utils.book_new();
+  const execSheet = XLSX.utils.json_to_sheet([{
+    Metric:"Revenue", Value: DATA.executive.total_revenue
+  },{ Metric:"Health Score", Value: DATA.health.overall },
+  { Metric:"Sales On-Time %", Value: DATA.executive.sales_on_time_pct },
+  { Metric:"Inventory Value", Value: DATA.executive.total_inventory_value }]);
+  XLSX.utils.book_append_sheet(wb, execSheet, "Executive");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.procurement.top_suppliers), "Suppliers");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.sales.top_customers), "Customers");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.sales.top_products), "Products");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(DATA.ai_recommendations), "AI Recommendations");
+  XLSX.writeFile(wb, "supplysphere_export.xlsx");
+};
+
+document.getElementById('btnPDF').onclick = ()=>{
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  let y = 18;
+  doc.setFontSize(16); doc.text("SupplySphere AI — Executive Summary", 14, y); y+=8;
+  doc.setFontSize(9); doc.text(`Data window: ${DATA.meta.date_range}  ·  Generated ${DATA.meta.generated}`, 14, y); y+=10;
+  doc.setFontSize(12); doc.text(`Supply Chain Health Score: ${DATA.health.overall}/100 (${DATA.health.rating})`, 14, y); y+=8;
+  doc.setFontSize(10);
+  const e = DATA.executive;
+  [`Total Revenue: ${fmtUSD(e.total_revenue)}`,
+   `Working Capital Blocked: ${fmtUSD(DATA.business_impact.working_capital_blocked)}`,
+   `Potential Savings: ${fmtUSD(DATA.business_impact.potential_savings)}`,
+   `Sales On-Time: ${fmtPct(e.sales_on_time_pct)}   PO On-Time: ${fmtPct(e.po_on_time_pct)}   Shipment On-Time: ${fmtPct(e.shipment_on_time_pct)}`,
+  ].forEach(line=>{ doc.text(line, 14, y); y+=7; });
+  y+=4; doc.setFontSize(12); doc.text("Top Executive Alerts", 14, y); y+=7; doc.setFontSize(9);
+  DATA.alerts.forEach(a=>{ doc.text(`• [${a.severity.toUpperCase()}] ${a.title}: ${a.detail}`, 14, y, {maxWidth:180}); y+=10; });
+  y+=4; doc.setFontSize(12); doc.text("Top AI Recommendations", 14, y); y+=7; doc.setFontSize(9);
+  DATA.ai_recommendations.slice(0,6).forEach(r=>{ doc.text(`• [${r.priority}] ${r.title} — ${r.impact}`, 14, y, {maxWidth:180}); y+=10; });
+  doc.save("supplysphere_executive_summary.pdf");
+};
+
+document.getElementById('btnPrint').onclick = ()=> window.print();
+
+document.getElementById('btnShare').onclick = async ()=>{
+  const summary = `SupplySphere AI — Supply Chain Health ${DATA.health.overall}/100 (${DATA.health.rating}). Revenue ${fmtUSD(DATA.executive.total_revenue)}. Sales OTIF ${fmtPct(DATA.executive.sales_on_time_pct)}. Working capital blocked ${fmtUSD(DATA.business_impact.working_capital_blocked)}.`;
+  try{
+    await navigator.clipboard.writeText(summary);
+    const btn = document.getElementById('btnShare');
+    const orig = btn.innerHTML; btn.innerHTML = '✓ Copied';
+    setTimeout(()=> btn.innerHTML = orig, 1600);
+  }catch(e){ alert(summary); }
+};
+</script>
+
+<script>
+/* ============ CUSTOM SVG VIZ HELPERS ============ */
+
+/* Signature element: a rubber ink-stamp for the health score, rotated and textured with feTurbulence
+   to read as a stamped mark on the manifest rather than a SaaS-dashboard gauge widget. */
+let __stampSeq = 0;
+function svgGauge(value, size=200){
+  __stampSeq++;
+  const filterId = `inkRough${__stampSeq}`;
+  const color = value>=85?'#3E6B49':value>=70?'#2C5573':value>=55?'#B9782A':'#9C3A2B';
+  const rating = value>=85?'EXCELLENT':value>=70?'GOOD':value>=55?'FAIR':'AT RISK';
+  const cx = size/2, cy = size/2;
+  const rOuter = size/2 - 8;
+  const rInner = rOuter - 10;
+  const rot = -6;
+  // curved label path (top arc) for ring text
+  const arcR = rOuter - 5;
+  const arcPath = `M ${cx - arcR} ${cy} A ${arcR} ${arcR} 0 1 1 ${cx + arcR} ${cy}`;
+  return `
+  <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <defs>
+      <filter id="${filterId}" x="-20%" y="-20%" width="140%" height="140%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="noise" seed="${__stampSeq}"/>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.2"/>
+      </filter>
+      <path id="arcPath${__stampSeq}" d="${arcPath}" fill="none"/>
+    </defs>
+    <g transform="rotate(${rot} ${cx} ${cy})" filter="url(#${filterId})" opacity="0.92">
+      <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="none" stroke="${color}" stroke-width="3.5"/>
+      <circle cx="${cx}" cy="${cy}" r="${rInner}" fill="none" stroke="${color}" stroke-width="1.4"/>
+      <text font-family="Space Mono, monospace" font-size="8.5" font-weight="700" fill="${color}" letter-spacing="2.5">
+        <textPath href="#arcPath${__stampSeq}" startOffset="50%" text-anchor="middle">SUPPLY CHAIN HEALTH SCORE</textPath>
+      </text>
+      <text x="${cx}" y="${cy+14}" text-anchor="middle" font-family="'Big Shoulders Display', sans-serif" font-size="46" font-weight="800" fill="${color}">${value}</text>
+      <text x="${cx}" y="${cy+34}" text-anchor="middle" font-family="Space Mono, monospace" font-size="10" font-weight="700" letter-spacing="2" fill="${color}">${rating}</text>
+      <line x1="${cx-rInner+14}" y1="${cy+42}" x2="${cx+rInner-14}" y2="${cy+42}" stroke="${color}" stroke-width="1"/>
+    </g>
+  </svg>`;
+}
+
+function svgTreemap(data, width=520, height=240){
+  // simple squarified-ish slice & dice treemap
+  const total = data.reduce((a,d)=>a+d.value,0);
+  let x=0, y=0, remW=width, remH=height;
+  const rects = [];
+  data.forEach((d,i)=>{
+    const frac = d.value/total;
+    const horizontal = remW >= remH;
+    if(horizontal){
+      const w = remW * frac / (remH>0?1:1);
+      const rw = Math.max(2, width * frac);
+      rects.push({...d, x, y, w: rw, h: remH});
+      x += rw; remW -= rw;
+    } else {
+      const rh = Math.max(2, height * frac);
+      rects.push({...d, x, y, w: remW, h: rh});
+      y += rh; remH -= rh;
+    }
+  });
+  const boxes = rects.map((r,i)=>`
+    <g>
+      <rect x="${r.x}" y="${r.y}" width="${Math.max(r.w-2,0)}" height="${Math.max(r.h-2,0)}" fill="${PALETTE[i%PALETTE.length]}" opacity="0.82" rx="4"/>
+      ${r.w>60 && r.h>28 ? `<text x="${r.x+8}" y="${r.y+18}" fill="#EBE4D0" font-size="11" font-family="Space Mono, monospace" font-weight="600">${r.label}</text>
+      <text x="${r.x+8}" y="${r.y+32}" fill="#EBE4D0" font-size="10" font-family="Space Mono, monospace">${fmtUSD(r.value)}</text>` : ''}
+    </g>`).join('');
+  return `<svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}">${boxes}</svg>`;
+}
+
+function svgFunnel(stages, width=520, height=260){
+  const max = stages[0].value;
+  const stageH = height/stages.length;
+  let parts = '';
+  stages.forEach((s,i)=>{
+    const wTop = (stages[i].value/max) * (width-40);
+    const wBot = i<stages.length-1 ? (stages[i+1].value/max)*(width-40) : wTop*0.94;
+    const xTop = (width-wTop)/2, xBot = (width-wBot)/2;
+    const y0 = i*stageH, y1 = (i+1)*stageH - 4;
+    parts += `<polygon points="${xTop},${y0} ${xTop+wTop},${y0} ${xBot+wBot},${y1} ${xBot},${y1}" fill="${PALETTE[i%PALETTE.length]}" opacity="0.85"/>`;
+    parts += `<text x="${width/2}" y="${(y0+y1)/2+4}" text-anchor="middle" fill="#EBE4D0" font-size="12" font-family="Space Mono, monospace" font-weight="700">${s.label}: ${fmtNum(s.value)} (${(100*s.value/max).toFixed(1)}%)</text>`;
+  });
+  return `<svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}">${parts}</svg>`;
+}
+
+/* schematic flow map: Supplier -> Factory -> Warehouse -> Customer, colored/sized by on-time performance */
+function svgFlowMap(flows, width=900, height=280){
+  const stageOrder = ['supplier','factory','warehouse','customer'];
+  const stageLabels = {supplier:'Suppliers', factory:'Factories', warehouse:'Warehouses', customer:'Customers'};
+  const stageX = {}; stageOrder.forEach((s,i)=> stageX[s] = 60 + i*((width-120)/(stageOrder.length-1)));
+  const statusColor = {green:COLORS.teal, yellow:COLORS.amber, red:COLORS.red};
+  const maxVol = Math.max(...flows.map(f=>f.volume));
+  let paths = '';
+  let usedStages = new Set();
+  flows.forEach(f=>{
+    if(!(f.from in stageX) || !(f.to in stageX)) return;
+    usedStages.add(f.from); usedStages.add(f.to);
+    const x1 = stageX[f.from], x2 = stageX[f.to];
+    const y1 = height/2, y2 = height/2;
+    const sw = 3 + 14*(f.volume/maxVol);
+    const midX = (x1+x2)/2;
+    paths += `<path d="M ${x1} ${y1} C ${midX} ${y1-60}, ${midX} ${y2+60}, ${x2} ${y2}" fill="none" stroke="${statusColor[f.status]}" stroke-width="${sw}" opacity="0.55" stroke-linecap="round"/>`;
+  });
+  const stageCode = {supplier:'SP', factory:'MF', warehouse:'WH', customer:'CX'};
+  let nodes = '';
+  stageOrder.forEach(s=>{
+    if(!usedStages.has(s)) return;
+    const x = stageX[s];
+    nodes += `<circle cx="${x}" cy="${height/2}" r="26" fill="#1D1F22" stroke="${COLORS.blue}" stroke-width="2"/>`;
+    nodes += `<text x="${x}" y="${height/2+5}" text-anchor="middle" font-size="13" font-family="Space Mono, monospace" font-weight="700" fill="${COLORS.blue}">${stageCode[s]}</text>`;
+    nodes += `<text x="${x}" y="${height/2+50}" text-anchor="middle" fill="#9B968B" font-size="11" font-family="Space Mono, monospace" letter-spacing="1">${stageLabels[s].toUpperCase()}</text>`;
+  });
+  return `<svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}">${paths}${nodes}</svg>`;
+}
+</script>
+
+<script>
+const pagesEl = document.getElementById('pages');
+function page(id, innerHTML){
+  const d = document.createElement('div'); d.id='page-'+id; d.className='page';
+  d.innerHTML = innerHTML;
+  pagesEl.appendChild(d);
+}
+
+/* ---- EXECUTIVE COMMAND CENTER ---- */
+(function(){
+  const e = DATA.executive, h = DATA.health, kp = DATA.kpi_periods, bi = DATA.business_impact;
+  const domainColor = v => v>=85?COLORS.teal:v>=70?COLORS.blue:v>=55?COLORS.amber:COLORS.red;
+  page('exec', `
+    <div class="page-header"><p>What should leadership act on right now — consolidated across procurement, manufacturing, inventory, transportation, sales and customer service.</p></div>
+
+    <div class="health-hero">
+      <div class="health-gauge-wrap">
+        ${svgGauge(h.overall, 210)}
+        <div class="health-score-num" style="color:${domainColor(h.overall)}">${h.overall}<small style="font-size:20px; color:var(--text-dim)">/100</small></div>
+        <div class="health-score-label">Supply Chain Health</div>
+        <div class="health-rating" style="background:${domainColor(h.overall)}22; color:${domainColor(h.overall)}; border:1px solid ${domainColor(h.overall)}55;">${h.rating}</div>
+      </div>
+      <div class="health-breakdown">
+        ${Object.entries(h.domains).map(([k,v])=>`
+          <div class="health-domain">
+            <div class="health-domain-name"><span>${k}</span><span style="color:${domainColor(v)}">${v}</span></div>
+            <div class="health-bar"><div class="health-bar-fill" style="width:${v}%; background:${domainColor(v)}"></div></div>
+          </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="grid-2b">
+      <div class="panel">
+        <h3>Executive Alerts <span style="font-family:var(--font-mono); font-size:10px; color:var(--text-faint)">TLX-05</span></h3><div class="panel-sub">Top 5 signals requiring attention</div>
+        <div class="alert-list">
+          ${DATA.alerts.map(a=>`<div class="alert-item ${a.severity}"><div class="alert-icon">${a.severity==='critical'?'CRIT':a.severity==='warning'?'WARN':'OK'}</div><div><div class="alert-title">${a.title}</div><div class="alert-detail">${a.detail}</div></div></div>`).join('')}
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Business Impact</h3><div class="panel-sub">Working capital and savings, not just KPIs</div>
+        <div class="grid-2b" style="margin-bottom:0">
+          <div class="impact-card"><div class="kpi-label">Working Capital Blocked</div><div class="kpi-value">${fmtUSD(bi.working_capital_blocked)}</div><div class="kpi-delta warn">▲ ${bi.wc_trend_pct}% tied up in excess/slow stock</div></div>
+          <div class="impact-card savings"><div class="kpi-label">Potential Savings Identified</div><div class="kpi-value">${fmtUSD(bi.potential_savings)}</div><div class="kpi-delta good">via AI recommendations</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${statusColor(kp.revenue.status)}">
+        <div class="kpi-label">Revenue</div><div class="kpi-value" id="kpiRevenueVal">${fmtUSD(kp.revenue.current)}</div>
+        <div class="kpi-meta"><span class="kpi-delta ${kp.revenue.trend_pct>=0?'good':'bad'}">${kp.revenue.trend_pct>=0?'▲':'▼'} ${Math.abs(kp.revenue.trend_pct)}% vs prior period</span></div>
+        <div class="kpi-target"><span class="status-dot ${kp.revenue.status}"></span>Target ${fmtUSD(kp.revenue.target)} · Prev ${fmtUSD(kp.revenue.previous)}</div>
+      </div>
+      <div class="kpi-card" style="--accent:${statusColor(kp.sales_on_time.status)}">
+        <div class="kpi-label">Sales OTIF</div><div class="kpi-value" id="kpiSotVal">${fmtPct(kp.sales_on_time.current)}</div>
+        <div class="kpi-meta"><span class="kpi-delta ${kp.sales_on_time.trend_pct>=0?'good':'bad'}">${kp.sales_on_time.trend_pct>=0?'▲':'▼'} ${Math.abs(kp.sales_on_time.trend_pct)}pt</span></div>
+        <div class="kpi-target"><span class="status-dot ${kp.sales_on_time.status}"></span>Target ${kp.sales_on_time.target}% · Prev ${fmtPct(kp.sales_on_time.previous)}</div>
+      </div>
+      <div class="kpi-card" style="--accent:${statusColor(kp.po_on_time.status)}">
+        <div class="kpi-label">PO On-Time</div><div class="kpi-value" id="kpiPotVal">${fmtPct(kp.po_on_time.current)}</div>
+        <div class="kpi-meta"><span class="kpi-delta ${kp.po_on_time.trend_pct>=0?'good':'bad'}">${kp.po_on_time.trend_pct>=0?'▲':'▼'} ${Math.abs(kp.po_on_time.trend_pct)}pt</span></div>
+        <div class="kpi-target"><span class="status-dot ${kp.po_on_time.status}"></span>Target ${kp.po_on_time.target}% · Prev ${fmtPct(kp.po_on_time.previous)}</div>
+      </div>
+      <div class="kpi-card" style="--accent:${statusColor(kp.shipment_on_time.status)}">
+        <div class="kpi-label">Shipment On-Time</div><div class="kpi-value" id="kpiShtVal">${fmtPct(kp.shipment_on_time.current)}</div>
+        <div class="kpi-meta"><span class="kpi-delta ${kp.shipment_on_time.trend_pct>=0?'good':'bad'}">${kp.shipment_on_time.trend_pct>=0?'▲':'▼'} ${Math.abs(kp.shipment_on_time.trend_pct)}pt</span></div>
+        <div class="kpi-target"><span class="status-dot ${kp.shipment_on_time.status}"></span>Target ${kp.shipment_on_time.target}% · Prev ${fmtPct(kp.shipment_on_time.previous)}</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel"><h3>Revenue vs Procurement Cost</h3><div class="panel-sub">Monthly trend, USD</div><div class="chart-wrap"><canvas id="chExecTrend"></canvas></div></div>
+      <div class="panel"><h3>Network Footprint</h3><div class="panel-sub">Entities under management</div>
+        <table>
+          <tr><td>Customers</td><td class="num">${fmtNum(e.n_customers)}</td></tr>
+          <tr><td>Suppliers</td><td class="num">${fmtNum(e.n_suppliers)}</td></tr>
+          <tr><td>Active Products</td><td class="num">${fmtNum(e.n_products)}</td></tr>
+          <tr><td>Factories</td><td class="num">${fmtNum(e.n_factories)}</td></tr>
+          <tr><td>Warehouses</td><td class="num">${fmtNum(e.n_warehouses)}</td></tr>
+          <tr><td>Sales / Purchase Orders</td><td class="num">${fmtNum(e.n_sales_orders)} / ${fmtNum(e.n_purchase_orders)}</td></tr>
+          <tr><td>Shipments Tracked</td><td class="num">${fmtNum(e.n_shipments)}</td></tr>
+        </table>
+      </div>
+    </div>
+  `);
+})();
+
+/* ---- AI DECISION CENTER ---- */
+(function(){
+  const recs = DATA.ai_recommendations;
+  page('ai', `
+    <div class="page-header"><p>Prescriptive actions generated from current performance signals, ranked by priority with confidence scores and estimated savings — not just "this happened", but "what to do now".</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.red}"><div class="kpi-label">High Priority</div><div class="kpi-value">${recs.filter(r=>r.priority==='High').length}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Medium Priority</div><div class="kpi-value">${recs.filter(r=>r.priority==='Medium').length}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Low Priority</div><div class="kpi-value">${recs.filter(r=>r.priority==='Low').length}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Total Potential Savings</div><div class="kpi-value">${fmtUSD(DATA.business_impact.potential_savings)}</div></div>
+    </div>
+    <div id="recCardList">
+    ${recs.map((r,i)=>`
+      <div class="rec-card ${r.priority.toLowerCase()}">
+        <div><div class="rec-cat">${r.category}</div><span class="badge ${r.priority.toLowerCase()}">${r.priority.toUpperCase()}</span></div>
+        <div><div class="rec-title">${r.title}</div><div class="rec-action">${r.action}</div></div>
+        <div class="rec-side">
+          <div class="rec-impact">${r.impact}</div>
+          <div class="rec-conf">Confidence ${r.confidence}%</div>
+          <div class="conf-bar"><div class="conf-fill" style="width:${r.confidence}%"></div></div>
+        </div>
+        <button class="btn-accept" data-i="${i}">Accept ✓</button>
+      </div>
+    `).join('')}
+    </div>
+  `);
+})();
+document.addEventListener('click', e=>{
+  if(e.target.classList.contains('btn-accept') && !e.target.classList.contains('done')){
+    e.target.textContent = 'Actioned ✓'; e.target.classList.add('done');
+  }
+});
+
+/* ---- SUPPLY CHAIN MAP ---- */
+(function(){
+  const m = DATA.map;
+  page('map', `
+    <div class="page-header"><p>Schematic network flow from suppliers through factories, warehouses, to customers. Route color reflects on-time delivery performance for that stage.</p></div>
+    <div class="panel map-wrap">
+      <h3>Network Flow</h3><div class="panel-sub">Line thickness = shipment volume · color = on-time performance</div>
+      ${svgFlowMap(m.flows)}
+      <div class="map-legend">
+        <span><span class="legend-dot" style="background:${COLORS.teal}"></span> Normal (&ge;90% on-time)</span>
+        <span><span class="legend-dot" style="background:${COLORS.amber}"></span> Delayed (75–90%)</span>
+        <span><span class="legend-dot" style="background:${COLORS.red}"></span> Critical (&lt;75%)</span>
+      </div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="panel"><h3>Flow Performance</h3><div class="panel-sub">On-time rate by network stage</div>
+        <table><thead><tr><th>From</th><th>To</th><th class="num">Volume</th><th class="num">On-Time %</th></tr></thead><tbody>
+        ${m.flows.map(f=>`<tr><td style="text-transform:capitalize">${f.from}</td><td style="text-transform:capitalize">${f.to}</td><td class="num">${fmtNum(f.volume)}</td><td class="num" style="color:${f.status==='green'?'var(--teal)':f.status==='yellow'?'var(--amber)':'var(--red)'}">${fmtPct(f.on_time_pct)}</td></tr>`).join('')}
+        </tbody></table>
+      </div>
+      <div class="panel"><h3>Network Nodes</h3><div class="panel-sub">${m.factories.length} factories · ${m.warehouses.length} warehouses</div>
+        <div class="table-scroll"><table><thead><tr><th>Node</th><th>Type</th><th>Location</th></tr></thead><tbody>
+        ${m.factories.map(f=>`<tr><td>${f.name}</td><td>Factory</td><td>${f.city}, ${f.country}</td></tr>`).join('')}
+        ${m.warehouses.map(w=>`<tr><td>${w.name}</td><td>Warehouse</td><td>${w.city}, ${w.country}</td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+    </div>
+  `);
+})();
+
+/* ---- RISK HEAT MAP ---- */
+(function(){
+  const r = DATA.risk;
+  const domains = Object.keys(r.domain_avg_risk);
+  page('risk', `
+    <div class="page-header"><p>Probability vs. impact view of risk exposure across suppliers, warehouses and carriers — the way consulting risk registers are built.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.red}"><div class="kpi-label">Overall Risk Score</div><div class="kpi-value">${r.overall_risk_score.toFixed(1)}</div></div>
+      ${domains.map(d=>`<div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">${d} Risk</div><div class="kpi-value">${r.domain_avg_risk[d].toFixed(1)}</div></div>`).join('')}
+    </div>
+    <div class="panel">
+      <h3>Probability vs. Impact</h3><div class="panel-sub">Bubble size = spend/volume exposure · top-right quadrant = highest priority</div>
+      <div class="chart-wrap tall"><canvas id="chRiskBubble"></canvas></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h3>Highest Risk Entities</h3><div class="panel-sub">Top 15 across all domains</div>
+      <div class="heat-grid">
+        ${r.top_risks.map(x=>{
+          const c = x.risk_score>=60?COLORS.red:x.risk_score>=30?COLORS.amber:COLORS.teal;
+          return `<div class="heat-cell" style="background:${c}14; border-color:${c}55;"><div class="hname">${x.entity}</div><div class="hdomain">${x.domain}</div><div class="hscore" style="color:${c}">${x.risk_score.toFixed(1)}</div></div>`;
+        }).join('')}
+      </div>
+    </div>
+  `);
+})();
+
+/* ---- FORECASTING ---- */
+(function(){
+  const f = DATA.forecast;
+  page('forecast', `
+    <div class="page-header">
+      <p>Linear-trend projections from historical monthly data. Inventory has no history in the source (point-in-time snapshot), so it's projected off the revenue growth trend — flagged below.</p>
+      <div class="horizon-toggle">
+        <button class="horizon-btn active" data-h="30">30 Days</button>
+        <button class="horizon-btn" data-h="60">60 Days</button>
+        <button class="horizon-btn" data-h="90">90 Days</button>
+      </div>
+    </div>
+    <div class="kpi-grid" id="forecastKpis"></div>
+    <div class="grid-2b">
+      <div class="panel"><h3>Revenue Forecast</h3><div class="panel-sub">Historical + projected, USD/month</div><div class="chart-wrap"><canvas id="chFcRevenue"></canvas></div></div>
+      <div class="panel"><h3>Order Volume Forecast</h3><div class="panel-sub">Historical + projected, orders/month</div><div class="chart-wrap"><canvas id="chFcOrders"></canvas></div></div>
+    </div>
+    <div class="grid-2b">
+      <div class="panel"><h3>Supplier Delay Forecast</h3><div class="panel-sub">Avg delivery delay trend, days</div><div class="chart-wrap"><canvas id="chFcDelay"></canvas></div></div>
+      <div class="panel"><h3>Inventory Value Projection</h3><div class="panel-sub">Demand-trend-adjusted, USD</div><div class="chart-wrap"><canvas id="chFcInv"></canvas></div>
+        <div class="data-flag">${f.inventory_note}</div>
+      </div>
+    </div>
+  `);
+})();
+
+/* ---- SCENARIO ANALYSIS ---- */
+(function(){
+  page('scenario', `
+    <div class="page-header"><p>Toggle a scenario to see how it would reshape headline KPIs. Multipliers are calibrated to typical disruption magnitudes, applied to your measured baseline — a planning aid, not a statistical model.</p></div>
+    <div class="scenario-bar">
+      ${Object.entries(SCENARIOS).map(([k,s])=>`<button class="scenario-btn ${k==='Normal'?'active':''}" data-key="${k}">${s.label}</button>`).join('')}
+    </div>
+    <div id="scenarioResults"></div>
+    <div class="panel" style="margin-top:16px">
+      <h3>Baseline vs Scenario</h3><div class="panel-sub">Revenue and shipment on-time comparison</div>
+      <div class="chart-wrap"><canvas id="chScenario"></canvas></div>
+    </div>
+  `);
+})();
+document.querySelectorAll('.scenario-btn').forEach(btn=> btn.onclick = ()=> applyScenario(btn.dataset.key));
+</script>
+
+<script>
+/* ---- PROCUREMENT ---- */
+(function(){
+  const p = DATA.procurement;
+  page('procurement', `
+    <div class="page-header"><p>Supplier spend, reliability, and purchase order performance across the sourcing network.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Total Spend</div><div class="kpi-value">${fmtUSD(p.total_spend)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Avg Supplier Reliability</div><div class="kpi-value">${fmtPct(p.avg_lead_time_reliability)}</div></div>
+      <div class="kpi-card" style="--accent:${p.po_on_time_pct>=90?COLORS.teal:COLORS.red}"><div class="kpi-label">PO On-Time Delivery</div><div class="kpi-value">${fmtPct(p.po_on_time_pct)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Avg Delivery Delay</div><div class="kpi-value">${p.avg_delay_days.toFixed(2)} <small>days</small></div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><h3>Monthly Procurement Cost</h3><div class="panel-sub">USD, trailing trend</div><div class="chart-wrap"><canvas id="chProcTrend"></canvas></div></div>
+      <div class="panel"><h3>Supplier Reliability Distribution</h3><div class="panel-sub">Count of suppliers by reliability band</div><div class="chart-wrap"><canvas id="chSupDist"></canvas></div></div>
+    </div>
+    <div class="panel">
+      <h3>Top Suppliers by Spend</h3><div class="panel-sub">Ranked by total purchase order value</div>
+      <div class="table-scroll"><table><thead><tr><th>Supplier</th><th>Location</th><th class="num">Spend</th><th class="num">Reliability</th><th class="num">On-Time %</th></tr></thead><tbody>
+      ${p.top_suppliers.map(s=>`<tr><td>${s.name}</td><td>${s.country}</td><td class="num">${fmtUSD(s.spend)}</td><td class="num">${fmtPct(s.reliability_pct)}</td><td class="num">${fmtPct(s.on_time_pct)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  `);
+})();
+
+/* ---- SUPPLIER ANALYTICS (scorecard) ---- */
+(function(){
+  const sc = DATA.supplier_scorecard;
+  page('suppliers', `
+    <div class="page-header"><p>Full supplier scorecard — reliability, on-time delivery, lead time cost, and computed risk score for every active supplier.</p></div>
+    <div class="data-flag">NOTE — ${sc.data_note}</div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="panel">
+        <h3>Lowest Reliability Suppliers</h3><div class="panel-sub">Flagged for dual-sourcing or SLA renegotiation</div>
+        <div class="table-scroll"><table><thead><tr><th>Supplier</th><th class="num">Reliability</th><th class="num">On-Time %</th><th class="num">Avg Delay (d)</th><th class="num">Spend</th></tr></thead><tbody>
+        ${DATA.procurement.worst_reliability_suppliers.map(s=>`<tr><td>${s.name}</td><td class="num" style="color:${s.reliability_pct<85?'var(--red)':'var(--amber)'}">${fmtPct(s.reliability_pct)}</td><td class="num">${fmtPct(s.on_time_pct)}</td><td class="num">${(s.avg_delay||0).toFixed(2)}</td><td class="num">${fmtUSD(s.spend)}</td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+      <div class="panel"><h3>Reliability Spread</h3><div class="panel-sub">All suppliers by band</div><div class="chart-wrap"><canvas id="chSupDist2"></canvas></div></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h3>Full Supplier Scorecard</h3><div class="panel-sub">${sc.suppliers.length} suppliers · sorted by spend</div>
+      <div class="table-scroll"><table><thead><tr><th>Supplier</th><th>Country</th><th class="num">Spend</th><th class="num">Avg Unit Cost</th><th class="num">Reliability</th><th class="num">On-Time %</th><th class="num">Avg Delay</th><th class="num">Risk Score</th></tr></thead><tbody>
+      ${sc.suppliers.map(s=>`<tr><td>${s.name}</td><td>${s.country}</td><td class="num">${fmtUSD(s.spend)}</td><td class="num">$${s.avg_unit_cost}</td><td class="num">${fmtPct(s.reliability_pct)}</td><td class="num">${fmtPct(s.on_time_pct)}</td><td class="num">${s.avg_delay}</td><td class="num" style="color:${s.risk_score>25?'var(--red)':s.risk_score>10?'var(--amber)':'var(--teal)'}">${s.risk_score}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  `);
+})();
+
+/* ---- MANUFACTURING ---- */
+(function(){
+  const m = DATA.manufacturing;
+  page('manufacturing', `
+    <div class="page-header"><p>Factory capacity and implied utilization based on order throughput. OEE, downtime, scrap and yield are not present in the source dataset (no machine telemetry table) — utilization is estimated from purchase-order volume against rated capacity.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Total Daily Capacity</div><div class="kpi-value">${fmtNum(m.total_daily_capacity)} <small>units/day</small></div></div>
+      <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Avg Utilization (implied)</div><div class="kpi-value">${fmtPct(m.avg_utilization_pct)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Operating Cost</div><div class="kpi-value">${fmtUSD(m.total_operating_cost_per_day)} <small>/day</small></div></div>
+    </div>
+    <div class="panel">
+      <h3>Factory Utilization</h3><div class="panel-sub">Implied daily output vs rated capacity</div>
+      <div class="chart-wrap tall"><canvas id="chFactory"></canvas></div>
+    </div>
+  `);
+})();
+
+/* ---- INVENTORY ---- */
+(function(){
+  const i = DATA.inventory, ax = DATA.abc_xyz;
+  page('inventory', `
+    <div class="page-header"><p>Stock health, ABC/XYZ classification, and movement analysis across the network.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Working Capital in Stock</div><div class="kpi-value">${fmtUSD(i.working_capital)}</div></div>
+      <div class="kpi-card" style="--accent:${i.stockout_rate_pct>5?COLORS.red:COLORS.teal}"><div class="kpi-label">Stockout Exposure</div><div class="kpi-value">${fmtPct(i.stockout_rate_pct)}</div><div class="kpi-delta">${fmtNum(i.n_stockout_skus)} SKU-locations</div></div>
+      <div class="kpi-card" style="--accent:${i.excess_rate_pct>20?COLORS.amber:COLORS.teal}"><div class="kpi-label">Excess Inventory</div><div class="kpi-value">${fmtPct(i.excess_rate_pct)}</div><div class="kpi-delta">${fmtNum(i.n_excess_skus)} SKU-locations</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.violet}"><div class="kpi-label">Inventory Turnover</div><div class="kpi-value">${i.turnover}x</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Fill Rate</div><div class="kpi-value">${fmtPct(i.fill_rate_pct)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.red}"><div class="kpi-label">Dead Stock SKUs</div><div class="kpi-value">${fmtNum(ax.n_dead_stock)}</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><h3>Inventory Value by Category</h3><div class="panel-sub">Top 8 categories (treemap)</div>${svgTreemap(i.value_by_category.labels.map((l,idx)=>({label:l, value:i.value_by_category.values[idx]})))}</div>
+      <div class="panel"><h3>Days of Cover Distribution</h3><div class="panel-sub">SKU-location count by coverage band</div><div class="chart-wrap"><canvas id="chDoc"></canvas></div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><h3>ABC Analysis</h3><div class="panel-sub">Classified by cumulative value contribution — A = top 80%, B = next 15%, C = remaining 5%</div>
+        <table><thead><tr><th>Class</th><th class="num">SKUs</th><th class="num">% of Value</th></tr></thead><tbody>
+        ${['A','B','C'].map(k=>ax.abc_summary[k]?`<tr><td><span class="badge ${k.toLowerCase()}">${k}</span></td><td class="num">${fmtNum(ax.abc_summary[k].count)}</td><td class="num">${fmtPct(ax.abc_summary[k].value_pct)}</td></tr>`:'').join('')}
+        </tbody></table>
+      </div>
+      <div class="panel"><h3>XYZ Analysis</h3><div class="panel-sub">Classified by demand variability — X = stable, Y = variable, Z = erratic</div>
+        <table><thead><tr><th>Class</th><th class="num">SKUs</th><th class="num">% of Value</th></tr></thead><tbody>
+        ${['X','Y','Z'].map(k=>ax.xyz_summary[k]?`<tr><td><span class="badge ${k==='X'?'low':k==='Y'?'medium':'high'}">${k}</span></td><td class="num">${fmtNum(ax.xyz_summary[k].count)}</td><td class="num">${fmtPct(ax.xyz_summary[k].value_pct)}</td></tr>`:'').join('')}
+        </tbody></table>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="panel"><h3>Fast Moving</h3><div class="panel-sub">Top 10 by units sold</div>
+        <div class="table-scroll" style="max-height:280px"><table><thead><tr><th>Product</th><th class="num">Sold</th></tr></thead><tbody>${ax.fast_moving.map(x=>`<tr><td>${x.product}</td><td class="num">${fmtNum(x.qty_sold)}</td></tr>`).join('')}</tbody></table></div>
+      </div>
+      <div class="panel"><h3>Slow Moving</h3><div class="panel-sub">Lowest units sold (excluding zero)</div>
+        <div class="table-scroll" style="max-height:280px"><table><thead><tr><th>Product</th><th class="num">Sold</th></tr></thead><tbody>${ax.slow_moving.map(x=>`<tr><td>${x.product}</td><td class="num">${fmtNum(x.qty_sold)}</td></tr>`).join('')}</tbody></table></div>
+      </div>
+      <div class="panel"><h3>Dead Stock</h3><div class="panel-sub">On hand, zero sales in window</div>
+        <div class="table-scroll" style="max-height:280px"><table><thead><tr><th>Product</th><th class="num">On Hand</th></tr></thead><tbody>${ax.dead_stock.map(x=>`<tr><td>${x.product}</td><td class="num">${fmtNum(x.on_hand)}</td></tr>`).join('')}</tbody></table></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Largest Excess Positions</h3><div class="panel-sub">Candidates for promotion or replenishment pause</div>
+      <div class="table-scroll"><table><thead><tr><th>Product</th><th class="num">On Hand</th><th class="num">Reorder Point</th><th class="num">Value Tied Up</th></tr></thead><tbody>
+      ${i.top_excess_products.map(x=>`<tr><td>${x.product}</td><td class="num">${fmtNum(x.on_hand)}</td><td class="num">${fmtNum(x.reorder_point)}</td><td class="num">${fmtUSD(x.value)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  `);
+})();
+
+/* ---- WAREHOUSE ---- */
+(function(){
+  const w = DATA.warehouse;
+  page('warehouse', `
+    <div class="page-header"><p>Storage capacity utilization and congestion risk. Picking/dock/inbound-outbound metrics are not present in the source dataset (no WMS event log) — utilization is derived from stored volume vs. rated capacity.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Avg Utilization</div><div class="kpi-value">${fmtPct(w.avg_utilization_pct)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.red}"><div class="kpi-label">Sites &gt;90% Utilized</div><div class="kpi-value">${w.n_over_90pct}</div><div class="kpi-delta bad">Congestion risk</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Sites &lt;40% Utilized</div><div class="kpi-value">${w.n_under_40pct}</div><div class="kpi-delta warn">Consolidation candidate</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.violet}"><div class="kpi-label">Monthly Operating Cost</div><div class="kpi-value">${fmtUSD(w.total_monthly_cost)}</div></div>
+    </div>
+    <div class="panel"><h3>Utilization by Warehouse</h3><div class="panel-sub">Top 15 by capacity usage — volume on hand vs max capacity (m³)</div><div class="chart-wrap tall"><canvas id="chWhUtil"></canvas></div></div>
+    <div class="panel" style="margin-top:16px">
+      <h3>All Warehouses</h3>
+      <div class="table-scroll"><table><thead><tr><th>Warehouse</th><th>Location</th><th class="num">Utilization</th></tr></thead><tbody>
+      ${w.top_utilized.map(s=>`<tr><td>${s.name}</td><td>${s.city}, ${s.country}</td><td class="num" style="color:${s.utilization_pct>=90?'var(--red)':s.utilization_pct>=70?'var(--amber)':'var(--teal)'}">${fmtPct(s.utilization_pct)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  `);
+})();
+
+/* ---- TRANSPORTATION ---- */
+(function(){
+  const t = DATA.transportation, x = t.extra;
+  page('transportation', `
+    <div class="page-header"><p>Carrier reliability, transit mode mix, and freight cost/emissions across all active lanes.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${t.overall_on_time_pct>=90?COLORS.teal:COLORS.red}"><div class="kpi-label">Shipment On-Time</div><div class="kpi-value">${fmtPct(t.overall_on_time_pct)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.red}"><div class="kpi-label">Late Delivery %</div><div class="kpi-value">${fmtPct(x.late_delivery_pct)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Avg Delay</div><div class="kpi-value">${t.avg_delay_days.toFixed(2)} <small>days</small></div></div>
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Active Lanes</div><div class="kpi-value">${fmtNum(t.n_active_lanes)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.violet}"><div class="kpi-label">Est. Freight Spend</div><div class="kpi-value">${fmtUSD(x.freight_spend_est)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Avg Cost / Mile</div><div class="kpi-value">$${x.cost_per_mile_avg}</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><h3>Transit Mode Split</h3><div class="panel-sub">Active lanes by mode</div><div class="chart-wrap"><canvas id="chMode"></canvas></div></div>
+      <div class="panel"><h3>Carrier On-Time Rate</h3><div class="panel-sub">Top carriers by shipment volume</div><div class="chart-wrap"><canvas id="chCarrier"></canvas></div></div>
+    </div>
+    <div class="panel">
+      <h3>Carriers Flagged for Review</h3><div class="panel-sub">Below-SLA on-time performance, min. 10 shipments</div>
+      <div class="table-scroll"><table><thead><tr><th>Carrier</th><th class="num">Shipments</th><th class="num">On-Time %</th><th class="num">Avg Delay (d)</th></tr></thead><tbody>
+      ${t.worst_carriers.map(c=>`<tr><td>${c.carrier}</td><td class="num">${fmtNum(c.shipments)}</td><td class="num" style="color:${c.on_time_pct<80?'var(--red)':'var(--amber)'}">${fmtPct(c.on_time_pct)}</td><td class="num">${(c.avg_delay||0).toFixed(2)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  `);
+})();
+
+/* ---- SUSTAINABILITY ---- */
+(function(){
+  const co2 = DATA.transportation.extra.co2;
+  const modeEntries = Object.entries(co2.by_mode);
+  page('sustainability', `
+    <div class="page-header"><p>Estimated freight carbon footprint by transit mode. No telematics or fuel-consumption data exists in the source — figures use standard published emission factors.</p></div>
+    <div class="data-flag">NOTE — ${co2.methodology}</div>
+    <div class="kpi-grid" style="margin-top:16px">
+      <div class="kpi-card" style="--accent:${COLORS.green}"><div class="kpi-label">Estimated Total CO₂</div><div class="kpi-value">${fmtNum(co2.total_tons)} <small>tons</small></div></div>
+      ${modeEntries.map(([mode,val])=>`<div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">${mode} Emissions</div><div class="kpi-value">${fmtNum(val)} <small>tons</small></div></div>`).join('')}
+    </div>
+    <div class="panel">
+      <h3>Emissions by Transit Mode</h3><div class="panel-sub">Estimated tons CO₂</div>
+      <div class="chart-wrap"><canvas id="chCO2"></canvas></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h3>Lower-Emission Opportunities</h3><div class="panel-sub">Shifting road volume to rail/ocean where transit time allows can meaningfully cut freight emissions per the factors above.</div>
+      <table><thead><tr><th>Mode</th><th class="num">kg CO₂ / ton-km</th><th>Relative Intensity</th></tr></thead><tbody>
+        <tr><td>Air</td><td class="num">0.500</td><td><span class="badge high">Highest</span></td></tr>
+        <tr><td>Road</td><td class="num">0.062</td><td><span class="badge medium">High</span></td></tr>
+        <tr><td>Rail</td><td class="num">0.022</td><td><span class="badge low">Low</span></td></tr>
+        <tr><td>Ocean</td><td class="num">0.010</td><td><span class="badge low">Lowest</span></td></tr>
+      </tbody></table>
+    </div>
+  `);
+})();
+</script>
+
+<script>
+/* ---- SALES ---- */
+(function(){
+  const s = DATA.sales;
+  page('sales', `
+    <div class="page-header"><p>Revenue performance by product, region, and time, with contribution margin at the top line.</p></div>
+    <div class="kpi-grid">
+      <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Total Revenue</div><div class="kpi-value">${fmtUSD(s.total_revenue)}</div></div>
+      <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Gross Margin</div><div class="kpi-value">${fmtPct(DATA.executive.gross_margin_pct)}</div></div>
+    </div>
+    <div class="panel"><h3>Revenue Flow</h3><div class="panel-sub">Funnel: total orders → fulfilled → on-time</div>
+      ${svgFunnel([
+        {label:'Sales Orders', value: DATA.executive.n_sales_orders},
+        {label:'Fulfilled', value: Math.round(DATA.executive.n_sales_orders*DATA.executive.fill_rate_pct/100)},
+        {label:'On-Time', value: Math.round(DATA.executive.n_sales_orders*DATA.executive.sales_on_time_pct/100)},
+      ])}
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="panel"><h3>Revenue by Region</h3><div class="panel-sub">Top 10 countries</div><div class="chart-wrap"><canvas id="chRegion"></canvas></div></div>
+      <div class="panel"><h3>Top Products by Revenue</h3><div class="panel-sub">Top 10 SKUs</div><div class="chart-wrap"><canvas id="chProd"></canvas></div></div>
+    </div>
+    <div class="panel">
+      <h3>Top Customers by Revenue</h3>
+      <div class="table-scroll"><table><thead><tr><th>Customer</th><th>Type</th><th>Country</th><th class="num">Revenue</th></tr></thead><tbody>
+      ${s.top_customers.map(c=>`<tr data-region="${c.country}"><td>${c.name}</td><td>${c.type}</td><td>${c.country}</td><td class="num">${fmtUSD(c.revenue)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+  `);
+})();
+
+/* ---- CUSTOMER ANALYTICS ---- */
+(function(){
+  const s = DATA.sales, ca = DATA.customer_analytics;
+  page('customer', `
+    <div class="page-header"><p>Customer mix, RFM segmentation, lifetime value, and service-level performance against contracted OTIF targets.</p></div>
+    <div class="grid-2">
+      <div class="panel"><h3>RFM Segmentation</h3><div class="panel-sub">Recency, Frequency, Monetary — segment by revenue value</div><div class="chart-wrap"><canvas id="chRFM"></canvas></div></div>
+      <div class="panel"><h3>Customer Mix</h3><div class="panel-sub">By customer type</div><div class="chart-wrap"><canvas id="chCustType"></canvas></div></div>
+    </div>
+    <div class="panel">
+      <h3>Top Customers by Lifetime Value</h3><div class="panel-sub">Annualized CLV extrapolated from order history in the data window</div>
+      <div class="table-scroll"><table><thead><tr><th>Customer</th><th>Segment</th><th>Country</th><th class="num">Orders</th><th class="num">Recency (d)</th><th class="num">Annualized CLV</th></tr></thead><tbody>
+      ${ca.top_clv.map(c=>`<tr><td>${c.name}</td><td><span class="badge ${c.segment==='Champions'?'low':c.segment==='At Risk'||c.segment==='Lost'?'high':'medium'}">${c.segment}</span></td><td>${c.country}</td><td class="num">${fmtNum(c.frequency)}</td><td class="num">${c.recency_days}</td><td class="num">${fmtUSD(c.annualized_clv)}</td></tr>`).join('')}
+      </tbody></table></div>
+    </div>
+    <div class="grid-2" style="margin-top:16px">
+      <div class="panel"><h3>OTIF Distribution</h3><div class="panel-sub">Customer count by actual on-time-in-full rate band</div><div class="chart-wrap"><canvas id="chOtifDist"></canvas></div></div>
+      <div class="panel">
+        <h3>Customers Below OTIF Target</h3><div class="panel-sub">Actual on-time rate vs contracted target</div>
+        <div class="table-scroll"><table><thead><tr><th>Customer</th><th class="num">Actual</th><th class="num">Target</th><th class="num">Gap</th></tr></thead><tbody>
+        ${s.customers_below_otif_target.map(c=>`<tr><td>${c.name}</td><td class="num">${fmtPct(c.actual_pct)}</td><td class="num">${fmtPct(c.target_pct)}</td><td class="num" style="color:var(--red)">${c.gap.toFixed(1)}pt</td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+    </div>
+  `);
+})();
+
+/* ---- BENCHMARK ---- */
+(function(){
+  const b = DATA.benchmark;
+  page('benchmark', `
+    <div class="page-header"><p>How current performance compares to commonly cited industry benchmark ranges and best-in-class figures.</p></div>
+    <div class="data-flag">NOTE — ${b.note}</div>
+    <div class="panel" style="margin-top:16px">
+      <h3>Your Company vs Industry vs Best-in-Class</h3>
+      ${b.metrics.map(m=>{
+        const maxScale = Math.max(m.you, m.industry_avg, m.best_in_class)*1.15;
+        const youPct = 100*m.you/maxScale, indPct = 100*m.industry_avg/maxScale, bestPct = 100*m.best_in_class/maxScale;
+        return `
+        <div class="bench-row">
+          <div class="bench-label"><span>${m.name}</span><span style="font-family:var(--font-mono)">You: <b style="color:var(--blue)">${m.you}</b> · Industry: ${m.industry_avg} · Best: ${m.best_in_class}</span></div>
+          <div class="bench-track">
+            <div class="bench-fill" style="width:${youPct}%"></div>
+            <div class="bench-marker" style="left:${indPct}%; background:${COLORS.amber}"></div>
+            <div class="bench-marker" style="left:${bestPct}%; background:${COLORS.teal}"></div>
+          </div>
+        </div>`;
+      }).join('')}
+      <div class="map-legend" style="margin-top:14px">
+        <span><span class="legend-dot" style="background:${COLORS.blue}"></span> Your Performance</span>
+        <span><span class="legend-dot" style="background:${COLORS.amber}"></span> Industry Average</span>
+        <span><span class="legend-dot" style="background:${COLORS.teal}"></span> Best-in-Class</span>
+      </div>
+    </div>
+  `);
+})();
+
+/* footer note on every page */
+document.querySelectorAll('.page').forEach(p=>{
+  const note = document.createElement('div');
+  note.className='footer-note';
+  note.innerHTML = `SUPPLYSPHERE AI · Synthesized from customers, products, suppliers, factories, warehouses, transportation, inventory, purchase orders, sales orders and shipments tables · Window ${DATA.meta.date_range} · Generated ${DATA.meta.generated}`;
+  p.appendChild(note);
+});
+
+showPage('exec');
+</script>
+
+<script>
+function baseGrid(){ return { color:'rgba(33,43,66,0.6)' }; }
+function baseTicks(){ return { color:'#8A96AC' }; }
+
+new Chart(document.getElementById('chExecTrend'), {
+  type:'line',
+  data:{ labels: DATA.revenue_trend.labels, datasets:[
+    { label:'Revenue', data: DATA.revenue_trend.values, borderColor: COLORS.blue, backgroundColor:'rgba(44,85,115,0.16)', fill:true, tension:0.3, pointRadius:2 },
+    { label:'Procurement Cost', data: DATA.procurement_trend.values, borderColor: COLORS.violet, backgroundColor:'rgba(107,91,149,0.12)', fill:true, tension:0.3, pointRadius:2 },
+  ]},
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:'#8A96AC'}}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>fmtUSD(v)}} } }
+});
+
+new Chart(document.getElementById('chProcTrend'), {
+  type:'bar',
+  data:{ labels: DATA.procurement_trend.labels, datasets:[{ label:'Procurement Cost', data: DATA.procurement_trend.values, backgroundColor: 'rgba(107,91,149,0.6)', borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>fmtUSD(v)}} } }
+});
+
+function distChart(elId){
+  new Chart(document.getElementById(elId), {
+    type:'bar',
+    data:{ labels: DATA.procurement.reliability_distribution.labels, datasets:[{ data: DATA.procurement.reliability_distribution.values, backgroundColor: PALETTE, borderRadius:4 }] },
+    options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:baseTicks()} } }
+  });
+}
+distChart('chSupDist'); distChart('chSupDist2');
+
+new Chart(document.getElementById('chFactory'), {
+  type:'bar',
+  data:{ labels: DATA.manufacturing.factories.map(f=>f.name), datasets:[{ label:'Utilization %', data: DATA.manufacturing.factories.map(f=>f.utilization_pct), backgroundColor: DATA.manufacturing.factories.map(f=>f.utilization_pct>90?COLORS.red:f.utilization_pct<40?COLORS.amber:COLORS.teal), borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, indexAxis:'y', scales:{ x:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>v+'%'}}, y:{grid:{display:false}, ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chDoc'), {
+  type:'bar',
+  data:{ labels: DATA.inventory.days_of_cover_distribution.labels, datasets:[{ data: DATA.inventory.days_of_cover_distribution.values, backgroundColor: COLORS.blue, borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chWhUtil'), {
+  type:'bar',
+  data:{ labels: DATA.warehouse.utilization_chart.labels, datasets:[{ data: DATA.warehouse.utilization_chart.values, backgroundColor: DATA.warehouse.utilization_chart.values.map(v=>v>=90?COLORS.red:v>=70?COLORS.amber:COLORS.teal), borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, indexAxis:'y', scales:{ x:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>v+'%'}}, y:{grid:{display:false}, ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chMode'), {
+  type:'doughnut',
+  data:{ labels: DATA.transportation.mode_split.labels, datasets:[{ data: DATA.transportation.mode_split.values, backgroundColor:[COLORS.blue, COLORS.teal, COLORS.amber, COLORS.violet], borderColor:'#121A2C', borderWidth:3 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom', labels:{color:'#8A96AC'}}} }
+});
+
+new Chart(document.getElementById('chCarrier'), {
+  type:'bar',
+  data:{ labels: DATA.transportation.top_carriers_by_volume.map(c=>c.carrier), datasets:[{ label:'On-Time %', data: DATA.transportation.top_carriers_by_volume.map(c=>c.on_time_pct), backgroundColor: DATA.transportation.top_carriers_by_volume.map(c=>c.on_time_pct>=90?COLORS.teal:c.on_time_pct>=80?COLORS.amber:COLORS.red), borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, indexAxis:'y', scales:{ x:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>v+'%'}}, y:{grid:{display:false}, ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chCO2'), {
+  type:'bar',
+  data:{ labels: Object.keys(DATA.transportation.extra.co2.by_mode), datasets:[{ label:'Tons CO2', data: Object.values(DATA.transportation.extra.co2.by_mode), backgroundColor: [COLORS.blue, COLORS.teal, COLORS.amber, COLORS.violet], borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chRegion'), {
+  type:'bar',
+  data:{ labels: DATA.sales.revenue_by_region.labels, datasets:[{ data: DATA.sales.revenue_by_region.values, backgroundColor: COLORS.blue, borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, indexAxis:'y', scales:{ x:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>fmtUSD(v)}}, y:{grid:{display:false}, ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chProd'), {
+  type:'bar',
+  data:{ labels: DATA.sales.top_products.map(p=>p.name), datasets:[{ data: DATA.sales.top_products.map(p=>p.revenue), backgroundColor: COLORS.violet, borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, indexAxis:'y', scales:{ x:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>fmtUSD(v)}}, y:{grid:{display:false}, ticks:baseTicks()} } }
+});
+
+new Chart(document.getElementById('chCustType'), {
+  type:'doughnut',
+  data:{ labels: DATA.sales.customer_type_split.labels, datasets:[{ data: DATA.sales.customer_type_split.values, backgroundColor:[COLORS.blue, COLORS.teal, COLORS.amber, COLORS.violet, COLORS.red], borderColor:'#121A2C', borderWidth:3 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom', labels:{color:'#8A96AC'}}} }
+});
+
+new Chart(document.getElementById('chRFM'), {
+  type:'bar',
+  data:{ labels: DATA.customer_analytics.segments.map(s=>s.segment), datasets:[{ label:'Revenue', data: DATA.customer_analytics.segments.map(s=>s.value), backgroundColor: PALETTE, borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{display:false}, ticks:{...baseTicks(), maxRotation:30, minRotation:0}}, y:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>fmtUSD(v)}} } }
+});
+
+new Chart(document.getElementById('chOtifDist'), {
+  type:'bar',
+  data:{ labels: DATA.customer_analytics.otif_distribution.labels, datasets:[{ data: DATA.customer_analytics.otif_distribution.values, backgroundColor: [COLORS.red, COLORS.red, COLORS.amber, COLORS.teal, COLORS.teal], borderRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:baseTicks()} } }
+});
+
+/* Risk bubble chart (probability vs impact) */
+const bubbleColors = {Supplier:COLORS.red, Warehouse:COLORS.blue, Transportation:COLORS.amber, Inventory:COLORS.violet};
+const bubbleGroups = {};
+DATA.risk.bubble.forEach(b=>{ (bubbleGroups[b.domain] = bubbleGroups[b.domain]||[]).push({x:b.probability, y:b.impact, r: Math.max(6, Math.min(28, (b.spend||10000)/80000)), entity:b.entity}); });
+new Chart(document.getElementById('chRiskBubble'), {
+  type:'bubble',
+  data:{ datasets: Object.entries(bubbleGroups).map(([domain, pts])=>({ label:domain, data:pts, backgroundColor: (bubbleColors[domain]||COLORS.blue)+'99', borderColor: bubbleColors[domain]||COLORS.blue })) },
+  options:{ responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{position:'bottom', labels:{color:'#8A96AC'}},
+      tooltip:{ callbacks:{ label: (ctx)=> `${ctx.raw.entity}: prob ${ctx.raw.x}, impact ${ctx.raw.y}` } } },
+    scales:{ x:{title:{display:true, text:'Probability →', color:'#8A96AC'}, grid:baseGrid(), ticks:baseTicks(), min:0, max:100},
+             y:{title:{display:true, text:'Impact →', color:'#8A96AC'}, grid:baseGrid(), ticks:baseTicks(), min:0, max:100} } }
+});
+
+/* Forecast charts with horizon-based projected point */
+function buildForecastChart(elId, series, unitFmt){
+  const labels = [...series.labels];
+  const hist = [...series.history];
+  const lastLabel = labels[labels.length-1];
+  const projLabel30 = 'Day +30', projLabel60='Day +60', projLabel90='Day +90';
+  const fullLabels = [...labels, projLabel30, projLabel60, projLabel90];
+  const histData = [...hist, null, null, null];
+  const projData = new Array(labels.length-1).fill(null).concat([hist[hist.length-1], series.forecast['30'], series.forecast['60'], series.forecast['90']]);
+  return new Chart(document.getElementById(elId), {
+    type:'line',
+    data:{ labels: fullLabels, datasets:[
+      { label:'Historical', data: histData, borderColor: COLORS.blue, backgroundColor:'rgba(44,85,115,0.14)', fill:true, tension:0.3, pointRadius:2 },
+      { label:'Forecast', data: projData, borderColor: COLORS.amber, borderDash:[6,4], backgroundColor:'rgba(242,169,59,0.08)', fill:true, tension:0.3, pointRadius:3 },
+    ]},
+    options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:'#8A96AC'}}}, scales:{ x:{grid:baseGrid(), ticks:{...baseTicks(), maxRotation:45, minRotation:0}}, y:{grid:baseGrid(), ticks:{...baseTicks(), callback: unitFmt}} } }
+  });
+}
+buildForecastChart('chFcRevenue', DATA.forecast.revenue, v=>fmtUSD(v));
+buildForecastChart('chFcOrders', DATA.forecast.orders, v=>fmtNum(v));
+buildForecastChart('chFcDelay', DATA.forecast.supplier_delay, v=>v.toFixed(1));
+
+const invLabels = ['Current','+30d','+60d','+90d'];
+const invVals = [DATA.forecast.inventory.current, DATA.forecast.inventory.forecast['30'], DATA.forecast.inventory.forecast['60'], DATA.forecast.inventory.forecast['90']];
+new Chart(document.getElementById('chFcInv'), {
+  type:'line',
+  data:{ labels: invLabels, datasets:[{ label:'Inventory Value', data: invVals, borderColor: COLORS.violet, backgroundColor:'rgba(107,91,149,0.16)', fill:true, tension:0.3, pointRadius:4 }] },
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:{...baseTicks(), callback:v=>fmtUSD(v)}} } }
+});
+
+/* forecast KPI summary cards + horizon toggle */
+function renderForecastKpis(days){
+  const f = DATA.forecast;
+  const box = document.getElementById('forecastKpis');
+  if(!box) return;
+  box.innerHTML = `
+    <div class="kpi-card" style="--accent:${COLORS.blue}"><div class="kpi-label">Revenue (+${days}d)</div><div class="kpi-value">${fmtUSD(f.revenue.forecast[days])}</div></div>
+    <div class="kpi-card" style="--accent:${COLORS.teal}"><div class="kpi-label">Orders (+${days}d)</div><div class="kpi-value">${fmtNum(f.orders.forecast[days])}</div></div>
+    <div class="kpi-card" style="--accent:${COLORS.amber}"><div class="kpi-label">Supplier Delay (+${days}d)</div><div class="kpi-value">${f.supplier_delay.forecast[days].toFixed(1)} <small>days</small></div></div>
+    <div class="kpi-card" style="--accent:${COLORS.violet}"><div class="kpi-label">Inventory Value (+${days}d)</div><div class="kpi-value">${fmtUSD(f.inventory.forecast[days])}</div></div>
+  `;
+}
+renderForecastKpis('30');
+document.querySelectorAll('.horizon-btn').forEach(btn=>{
+  btn.onclick = ()=>{
+    document.querySelectorAll('.horizon-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    renderForecastKpis(btn.dataset.h);
+  };
+});
+
+/* scenario comparison chart (baseline vs current scenario) */
+window.scenarioChart = new Chart(document.getElementById('chScenario'), {
+  type:'bar',
+  data:{ labels:['Revenue (scaled /1M)','Shipment On-Time %'], datasets:[
+    { label:'Baseline', data:[DATA.scenario_baseline.revenue/1e6, DATA.scenario_baseline.shipment_on_time], backgroundColor: 'rgba(44,85,115,0.6)', borderRadius:4 },
+    { label:'Scenario', data:[DATA.scenario_baseline.revenue/1e6, DATA.scenario_baseline.shipment_on_time], backgroundColor: 'rgba(242,169,59,0.7)', borderRadius:4 },
+  ]},
+  options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:'#8A96AC'}}}, scales:{ x:{grid:baseGrid(), ticks:baseTicks()}, y:{grid:baseGrid(), ticks:baseTicks()} } }
+});
+</script>
+
+</body>
+</html>
