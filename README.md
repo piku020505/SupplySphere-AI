@@ -1,5 +1,9 @@
 # SupplySphere-AI
 
+[![STOCK, with a nearly finished toilet roll as the O](images/cover-2027.jpg)](https://piku020505.github.io/SupplySphere-AI/)
+
+**Live:** [piku020505.github.io/SupplySphere-AI](https://piku020505.github.io/SupplySphere-AI/) shows how many simulated orders are still late once you forgive a few hours. The full dashboard is at [/dashboard.html](https://piku020505.github.io/SupplySphere-AI/dashboard.html).
+
 **Freight & Supply Chain Control Desk** — an executive analytics dashboard
 covering procurement, manufacturing, inventory, warehousing, transportation,
 sales, customer analytics, and AI-generated recommendations, built over a
@@ -15,7 +19,7 @@ orders, 100k shipments).
 
 | Layer | What it does |
 |---|---|
-| **Frontend** (`index.html`, `css/`, `js/`) | A single-page, no-build-step dashboard. Chart.js for charts, hand-rolled SVG for the "ink-stamp" health gauge, CSV/XLSX/PDF export, and a rule-based AI chat assistant that answers questions over the loaded dataset. |
+| **Frontend** (`dashboard.html`, `css/`, `js/`) | A single-page, no-build-step dashboard. Chart.js for charts, hand-rolled SVG for the "ink-stamp" health gauge, CSV/XLSX/PDF export, and a rule-based AI chat assistant that answers questions over the loaded dataset. |
 | **Backend** (`backend/`) | A small Flask API that serves the same dataset (`data/processed_data.json`) plus a couple of endpoints that recompute KPIs and supplier/customer scorecards live from `data/supply_chain.csv`, and a `/api/predict/late-delivery` endpoint backed by the trained model in `ml/`. |
 | **ML** (`ml/`) | A GradientBoostingClassifier that predicts whether a sales order will be delivered late, trained on order size, price, customer type, and product category. |
 | **Data** (`data/`) | `processed_data.json` (the pre-aggregated payload the frontend embeds and renders directly — zero-config demo), `supply_chain.csv` (50k-row raw sales-order extract used by the backend/ML layers), and `config.json` (theme + KPI target config). |
@@ -24,16 +28,16 @@ orders, 100k shipments).
 
 ## Quick start — just the dashboard (no backend needed)
 
-The frontend embeds `data/processed_data.json` directly in `index.html`,
+The frontend embeds `data/processed_data.json` directly in `dashboard.html`,
 so it runs standalone with **no build step and no server-side dependency**.
 
 ```bash
 cd SupplySphere-AI
 python -m http.server 8000
-# then open http://localhost:8000
+# then open http://localhost:8000/dashboard.html
 ```
 
-(Opening `index.html` straight from the filesystem also mostly works, but
+(Opening `dashboard.html` straight from the filesystem also mostly works, but
 some browsers block the Chart.js/XLSX/jsPDF CDN scripts or local `fetch`
 calls under the `file://` protocol — a local server avoids that.)
 
@@ -52,7 +56,7 @@ python backend/app.py
 
 # 4. In a second terminal, serve the frontend
 python -m http.server 8000
-# -> http://localhost:8000
+# -> http://localhost:8000/dashboard.html
 ```
 
 The static frontend renders entirely from its embedded dataset by default —
@@ -77,7 +81,8 @@ their own client against `/api/*`), and to back the ML prediction demo.
 
 ```
 SupplySphere-AI/
-├── index.html              # Main dashboard shell + embedded dataset
+├── index.html              # Project page
+├── dashboard.html          # Main dashboard shell + embedded dataset
 ├── css/
 │   ├── style.css            # Core "Ops Desk / Manifest" design system
 │   ├── dashboard.css        # Dashboard-specific overrides
@@ -111,14 +116,14 @@ SupplySphere-AI/
 └── requirements.txt
 ```
 
-## Script load order (important if you edit `index.html`)
+## Script load order (important if you edit `dashboard.html`)
 
 `js/filters.js` defines `SCENARIOS` and `js/charts.js` defines the
 `svgGauge()` helper — both are referenced while `js/dashboard.js` builds
 page HTML, so they must load **before** it. `initCharts()` (defined at
 the bottom of `charts.js`) must run **after** `dashboard.js`, since it
 looks up `<canvas>` elements that `dashboard.js` creates. The working
-order, as wired up in `index.html`, is:
+order, as wired up in `dashboard.html`, is:
 
 ```
 app.js → filters.js → chatbot.js → export.js → charts.js → dashboard.js → initCharts()
